@@ -352,6 +352,79 @@ else:
                         f"Počet zobrazených úloh: {len(filtrovane_ulohy)}"
                     )
 
+                    st.header("Štatistiky úloh")
+                    pocet_open = 0
+                    pocet_in_progress = 0
+                    pocet_done = 0
+
+                    for uloha in ulohy:
+                        if uloha["stav"] == "OPEN":
+                            pocet_open += 1
+
+                        elif uloha["stav"] == "IN PROGRESS":
+                            pocet_in_progress += 1
+
+                        elif uloha["stav"] == "DONE":
+                            pocet_done += 1
+
+
+                    df_stavy = pd.DataFrame({
+                        "Stav": ["OPEN", "IN PROGRESS", "DONE"],
+                        "Počet úloh": [
+                            pocet_open,
+                            pocet_in_progress,
+                            pocet_done
+                        ]
+                    })
+
+                    st.subheader("Počet úloh podľa stavu")
+
+                    st.bar_chart(
+                        df_stavy.set_index("Stav")
+                    )
+
+                    celkovy_pocet = len(ulohy)
+                    dokoncene_ulohy = pocet_done
+                    nedokoncene_ulohy = celkovy_pocet - dokoncene_ulohy
+
+                    if celkovy_pocet > 0:
+                        percento_dokoncenia = (
+                                                      dokoncene_ulohy / celkovy_pocet
+                                              ) * 100
+                    else:
+                        percento_dokoncenia = 0
+
+                    col1, col2, col3 = st.columns(3)
+
+                    col1.metric(
+                        "Všetky úlohy",
+                        celkovy_pocet
+                    )
+
+                    col2.metric(
+                        "Dokončené úlohy",
+                        dokoncene_ulohy
+                    )
+
+                    col3.metric(
+                        "Úspešnosť",
+                        f"{percento_dokoncenia:.1f} %"
+                    )
+
+                    df_dokoncenie = pd.DataFrame({
+                        "Výsledok": ["Dokončené", "Nedokončené"],
+                        "Počet úloh": [
+                            dokoncene_ulohy,
+                            nedokoncene_ulohy
+                        ]
+                    })
+
+                    st.subheader("Dokončené a nedokončené úlohy")
+
+                    st.bar_chart(
+                        df_dokoncenie.set_index("Výsledok")
+                    )
+
 
                 if pouzivatel and pouzivatel["rola"] == "admin":
 
