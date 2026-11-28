@@ -1,0 +1,16 @@
+[
+    {
+        "skupina_id": 1,
+        "nazov": "Uloha z Pythonu",
+        "popis": "Praca s funkciami",
+        "stav": "OPEN",
+        "termin": "2026-12-05"
+    },
+    {
+        "skupina_id": 1,
+        "nazov": "Dokoncit projekt",
+        "popis": "Finalna verzia",
+        "stav": "DONE",
+        "termin": "2026-12-06"
+    }
+]

@@ -2,6 +2,13 @@
 from fastapi import FastAPI, HTTPException, Depends
 
 from server.db import get_connection
+import csv
+import json
+import io
+
+from fastapi import UploadFile, File
+from pydantic import ValidationError
+
 from server.modely import (
     PouzivatelCreate, PouzivatelLogin,
     SkupinaCreate, SkupinaUpdate,
@@ -645,4 +652,95 @@ def vymazat_ulohu(
     con.close()
 
     return {"message": "Uloha bola vymazana"}
+
+
+@app.post("/ulohy/import")
+async def importovat_ulohy(
+    subor: UploadFile = File(...),
+    admin: dict = Depends(get_admin_user)
+):
+    obsah = await subor.read()
+
+    nazov_suboru = subor.filename.lower()
+
+    try:
+        text_suboru = obsah.decode("utf-8-sig")
+
+        if nazov_suboru.endswith(".csv"):
+            citac = csv.DictReader(io.StringIO(text_suboru))
+            zaznamy = list(citac)
+
+        elif nazov_suboru.endswith(".json"):
+            zaznamy = json.loads(text_suboru)
+
+            if not isinstance(zaznamy, list):
+                raise ValueError("JSON musi obsahovat zoznam zaznamov")
+
+        else:
+            raise ValueError("Podporovane su iba CSV a JSON subory")
+
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as chyba:
+        raise HTTPException(
+            status_code=400,
+            detail=str(chyba)
+        )
+
+    con = get_connection()
+
+    uspesne = 0
+    chybne = []
+
+    for cislo, zaznam in enumerate(zaznamy, start=1):
+
+        try:
+            uloha = UlohaCreate.model_validate(zaznam)
+            skupina = con.execute(
+                "SELECT id FROM skupiny WHERE id = ?",
+                [uloha.skupina_id]
+            ).fetchone()
+
+            if skupina is None:
+                raise ValueError(
+                    f"Skupina s ID {uloha.skupina_id} neexistuje"
+                )
+
+
+            new_id = con.execute(
+                "SELECT COALESCE(MAX(id), 0) + 1 FROM ulohy"
+            ).fetchone()[0]
+
+
+            con.execute(
+                """
+                INSERT INTO ulohy
+                (id, skupina_id, nazov, popis, stav, termin)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    new_id,
+                    uloha.skupina_id,
+                    uloha.nazov,
+                    uloha.popis,
+                    uloha.stav,
+                    uloha.termin
+                ]
+            )
+
+            uspesne += 1
+
+        except (ValidationError, ValueError) as chyba:
+            chybne.append({
+                "riadok": cislo,
+                "chyba": str(chyba)
+            })
+
+    con.close()
+
+    return {
+        "message": "Import bol dokonceny",
+        "pocet_uspesnych": uspesne,
+        "pocet_chybnych": len(chybne),
+        "chybne_zaznamy": chybne
+    }
+
 
