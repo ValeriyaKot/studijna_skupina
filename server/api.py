@@ -3,10 +3,9 @@ from fastapi import FastAPI, HTTPException, Depends
 
 from server.db import get_connection
 from server.modely import (
-    PouzivatelCreate,
-    PouzivatelLogin,
-    SkupinaCreate,
-    SkupinaUpdate
+    PouzivatelCreate, PouzivatelLogin,
+    SkupinaCreate, SkupinaUpdate,
+    UlohaCreate, UlohaUpdate
 )
 
 from server.auth import (
@@ -348,4 +347,302 @@ def delete_skupina(
         "skupina_id": skupina_id
     }
 
+
+@app.post("/skupiny/{skupina_id}/pridat-sa")
+def pridat_sa_do_skupiny(
+    skupina_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+    con = get_connection()
+
+    skupina = con.execute(
+        "SELECT id FROM skupiny WHERE id = ?",
+        [skupina_id]
+    ).fetchone()
+
+    if skupina is None:
+        con.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Skupina neexistuje"
+        )
+
+    clenstvo = con.execute(
+        """
+        SELECT pouzivatel_id
+        FROM clenovia_skupin
+        WHERE pouzivatel_id = ? AND skupina_id = ?
+        """,
+        [current_user["id"], skupina_id]
+    ).fetchone()
+
+    if clenstvo is not None:
+        con.close()
+        return {"message": "Uz ste clenom skupiny"}
+
+    con.execute(
+        """
+        INSERT INTO clenovia_skupin (pouzivatel_id, skupina_id)
+        VALUES (?, ?)
+        """,
+        [current_user["id"], skupina_id]
+    )
+
+    con.close()
+
+    return {"message": "Uspesne ste sa pridali do skupiny"}
+
+
+@app.get("/skupiny/{skupina_id}/ulohy")
+def zobrazit_ulohy_skupiny(
+    skupina_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+    con = get_connection()
+
+    skupina = con.execute(
+        "SELECT id FROM skupiny WHERE id = ?",
+        [skupina_id]
+    ).fetchone()
+
+    if skupina is None:
+        con.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Skupina neexistuje"
+        )
+
+    if current_user["rola"] != "admin":
+        clenstvo = con.execute(
+            """
+            SELECT pouzivatel_id
+            FROM clenovia_skupin
+            WHERE pouzivatel_id = ? AND skupina_id = ?
+            """,
+            [current_user["id"], skupina_id]
+        ).fetchone()
+
+        if clenstvo is None:
+            con.close()
+            raise HTTPException(
+                status_code=403,
+                detail="Nemate pristup k tejto skupine"
+            )
+
+    vysledok = con.execute(
+        """
+        SELECT id, skupina_id, nazov, popis, stav, termin
+        FROM ulohy
+        WHERE skupina_id = ?
+        ORDER BY id
+        """,
+        [skupina_id]
+    ).fetchall()
+
+    con.close()
+
+    return [
+        {
+            "id": uloha[0],
+            "skupina_id": uloha[1],
+            "nazov": uloha[2],
+            "popis": uloha[3],
+            "stav": uloha[4],
+            "termin": uloha[5]
+        }
+        for uloha in vysledok
+    ]
+
+
+@app.get("/ulohy/{uloha_id}")
+def zobrazit_ulohu(
+    uloha_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+    con = get_connection()
+
+    uloha = con.execute(
+        """
+        SELECT id, skupina_id, nazov, popis, stav, termin
+        FROM ulohy
+        WHERE id = ?
+        """,
+        [uloha_id]
+    ).fetchone()
+
+    if uloha is None:
+        con.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Uloha neexistuje"
+        )
+
+    if current_user["rola"] != "admin":
+        clenstvo = con.execute(
+            """
+            SELECT pouzivatel_id
+            FROM clenovia_skupin
+            WHERE pouzivatel_id = ? AND skupina_id = ?
+            """,
+            [current_user["id"], uloha[1]]
+        ).fetchone()
+
+        if clenstvo is None:
+            con.close()
+            raise HTTPException(
+                status_code=403,
+                detail="Nemate pristup k tejto ulohe"
+            )
+
+    con.close()
+
+    return {
+        "id": uloha[0],
+        "skupina_id": uloha[1],
+        "nazov": uloha[2],
+        "popis": uloha[3],
+        "stav": uloha[4],
+        "termin": uloha[5]
+    }
+
+
+@app.post("/ulohy")
+def vytvorit_ulohu(
+    uloha: UlohaCreate,
+    admin: dict = Depends(get_admin_user)
+):
+    con = get_connection()
+
+    skupina = con.execute(
+        "SELECT id FROM skupiny WHERE id = ?",
+        [uloha.skupina_id]
+    ).fetchone()
+
+    if skupina is None:
+        con.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Skupina neexistuje"
+        )
+
+    new_id = con.execute(
+        "SELECT COALESCE(MAX(id), 0) + 1 FROM ulohy"
+    ).fetchone()[0]
+
+    con.execute(
+        """
+        INSERT INTO ulohy
+        (id, skupina_id, nazov, popis, stav, termin)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        [
+            new_id,
+            uloha.skupina_id,
+            uloha.nazov,
+            uloha.popis,
+            uloha.stav,
+            uloha.termin
+        ]
+    )
+
+    con.close()
+
+    return {
+        "message": "Uloha bola vytvorena",
+        "uloha_id": new_id
+    }
+
+
+@app.put("/ulohy/{uloha_id}")
+def upravit_ulohu(
+    uloha_id: int,
+    uloha: UlohaUpdate,
+    admin: dict = Depends(get_admin_user)
+):
+    con = get_connection()
+
+    povodna_uloha = con.execute(
+        """
+        SELECT nazov, popis, stav, termin
+        FROM ulohy
+        WHERE id = ?
+        """,
+        [uloha_id]
+    ).fetchone()
+
+    if povodna_uloha is None:
+        con.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Uloha neexistuje"
+        )
+
+    data = uloha.model_dump(exclude_unset=True)
+
+    novy_nazov = data.get("nazov", povodna_uloha[0])
+    novy_popis = data.get("popis", povodna_uloha[1])
+    novy_stav = data.get("stav", povodna_uloha[2])
+    novy_termin = data.get("termin", povodna_uloha[3])
+
+    if novy_nazov is None:
+        con.close()
+        raise HTTPException(
+            status_code=422,
+            detail="Nazov ulohy nemoze byt prazdny"
+        )
+
+    if novy_stav is None:
+        con.close()
+        raise HTTPException(
+            status_code=422,
+            detail="Stav ulohy nemoze byt prazdny"
+        )
+
+    con.execute(
+        """
+        UPDATE ulohy
+        SET nazov = ?, popis = ?, stav = ?, termin = ?
+        WHERE id = ?
+        """,
+        [
+            novy_nazov,
+            novy_popis,
+            novy_stav,
+            novy_termin,
+            uloha_id
+        ]
+    )
+
+    con.close()
+
+    return {"message": "Uloha bola upravena"}
+
+
+@app.delete("/ulohy/{uloha_id}")
+def vymazat_ulohu(
+    uloha_id: int,
+    admin: dict = Depends(get_admin_user)
+):
+    con = get_connection()
+
+    uloha = con.execute(
+        "SELECT id FROM ulohy WHERE id = ?",
+        [uloha_id]
+    ).fetchone()
+
+    if uloha is None:
+        con.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Uloha neexistuje"
+        )
+
+    con.execute(
+        "DELETE FROM ulohy WHERE id = ?",
+        [uloha_id]
+    )
+
+    con.close()
+
+    return {"message": "Uloha bola vymazana"}
 
