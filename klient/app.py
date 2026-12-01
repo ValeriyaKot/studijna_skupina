@@ -23,6 +23,28 @@ if "pouzivatel" not in st.session_state:
 if "import_vysledok" not in st.session_state:
     st.session_state.import_vysledok = None
 
+if "uspech_sprava" not in st.session_state:
+    st.session_state.uspech_sprava = None
+
+if "upozornenie_sprava" not in st.session_state:
+    st.session_state.upozornenie_sprava = None
+
+
+def set_success(sekcia, sprava):
+    st.session_state.uspech_sprava = (sekcia, sprava)
+
+
+def is_success_section(sekcia):
+    zaznam = st.session_state.uspech_sprava
+    return bool(zaznam and zaznam[0] == sekcia)
+
+
+def show_success(sekcia):
+    zaznam = st.session_state.uspech_sprava
+    if zaznam and zaznam[0] == sekcia:
+        st.success(zaznam[1])
+        st.session_state.uspech_sprava = None
+
 
 def extract_error_detail(response, default="Chyba pri spracovaní požiadavky."):
     try:
@@ -65,7 +87,7 @@ def api_request(method, endpoint, data=None, files=None, handle_auth=True):
     if handle_auth and st.session_state.token and response.status_code == 401:
         st.session_state.token = None
         st.session_state.pouzivatel = None
-        st.warning("Relácia vypršala, prihláste sa znova.")
+        st.session_state.upozornenie_sprava = "Relácia vypršala, prihláste sa znova."
         st.rerun()
 
     return response
@@ -73,6 +95,12 @@ def api_request(method, endpoint, data=None, files=None, handle_auth=True):
 
 st.title("📚 Študijná skupina")
 st.write("Aplikácia na správu študijných skupín, úloh a ich analytiku.")
+
+show_success("auth")
+
+if st.session_state.upozornenie_sprava:
+    st.warning(st.session_state.upozornenie_sprava)
+    st.session_state.upozornenie_sprava = None
 
 
 if st.session_state.token is None:
@@ -107,7 +135,7 @@ if st.session_state.token is None:
                     if user_response is not None and user_response.status_code == 200:
                         st.session_state.pouzivatel = user_response.json()
 
-                    st.success("Prihlásenie bolo úspešné.")
+                    set_success("auth", "Prihlásenie bolo úspešné.")
                     st.rerun()
                 else:
                     st.error(extract_error_detail(response, "Nesprávny e-mail alebo heslo."))
@@ -149,6 +177,7 @@ else:
         st.session_state.token = None
         st.session_state.pouzivatel = None
         st.session_state.import_vysledok = None
+        set_success("auth", "Boli ste úspešne odhlásený.")
         st.rerun()
 
     if je_admin:
@@ -170,7 +199,8 @@ else:
             skupiny = response.json()
 
             if not je_admin:
-                with st.expander("Pridať sa do skupiny"):
+                with st.expander("Pridať sa do skupiny", expanded=is_success_section("pridat_sa")):
+                    show_success("pridat_sa")
                     with st.form("pridat_sa_form"):
                         skupina_id_nova = st.number_input(
                             "ID skupiny",
@@ -186,15 +216,24 @@ else:
                             )
                             if vysledok is not None:
                                 if vysledok.status_code == 200:
-                                    st.success(vysledok.json().get("message", "Boli ste pridaný do skupiny."))
+                                    set_success(
+                                        "pridat_sa",
+                                        vysledok.json().get(
+                                            "message",
+                                            "Boli ste úspešne pridaný do skupiny."
+                                        )
+                                    )
                                     st.rerun()
                                 else:
                                     st.error(extract_error_detail(vysledok))
 
             if je_admin:
                 st.subheader("Správa skupín")
+                if not skupiny:
+                    show_success("skupina_vymazat")
 
-                with st.expander("Vytvoriť novú skupinu"):
+                with st.expander("Vytvoriť novú skupinu", expanded=is_success_section("skupina_vytvorit")):
+                    show_success("skupina_vytvorit")
                     with st.form("vytvorit_skupinu_form"):
                         nazov_skupiny = st.text_input("Názov skupiny")
                         popis_skupiny = st.text_area("Popis skupiny")
@@ -208,13 +247,14 @@ else:
                             )
                             if vysledok is not None:
                                 if vysledok.status_code == 200:
-                                    st.success("Skupina bola vytvorená.")
+                                    set_success("skupina_vytvorit", f"Skupina '{nazov_skupiny}' bola úspešne vytvorená.")
                                     st.rerun()
                                 else:
                                     st.error(extract_error_detail(vysledok))
 
                 if skupiny:
-                    with st.expander("Upraviť skupinu"):
+                    with st.expander("Upraviť skupinu", expanded=is_success_section("skupina_upravit")):
+                        show_success("skupina_upravit")
                         vybrana_skupina_uprava = st.selectbox(
                             "Vyberte skupinu na úpravu:",
                             skupiny,
@@ -241,12 +281,13 @@ else:
                                 )
                                 if vysledok is not None:
                                     if vysledok.status_code == 200:
-                                        st.success("Skupina bola upravená.")
+                                        set_success("skupina_upravit", f"Skupina '{novy_nazov}' bola úspešne upravená.")
                                         st.rerun()
                                     else:
                                         st.error(extract_error_detail(vysledok))
 
-                    with st.expander("Vymazať skupinu"):
+                    with st.expander("Vymazať skupinu", expanded=is_success_section("skupina_vymazat")):
+                        show_success("skupina_vymazat")
                         skupina_na_vymazanie = st.selectbox(
                             "Vyberte skupinu:",
                             skupiny,
@@ -261,7 +302,7 @@ else:
                             )
                             if vysledok is not None:
                                 if vysledok.status_code == 200:
-                                    st.success("Skupina bola vymazaná.")
+                                    set_success("skupina_vymazat", f"Skupina '{skupina_na_vymazanie['nazov']}' bola úspešne vymazaná.")
                                     st.rerun()
                                 else:
                                     st.error(extract_error_detail(vysledok))
@@ -358,7 +399,7 @@ else:
                             pocet_chybnych = data_import.get("pocet_chybnych", 0)
                             chybne_zaznamy = data_import.get("chybne_zaznamy", [])
 
-                            st.success(data_import.get("message", "Import bol dokončený."))
+                            st.success("Import úloh bol úspešne dokončený.")
                             c_imp1, c_imp2 = st.columns(2)
                             c_imp1.metric("Importované úlohy", pocet_uspesnych)
                             c_imp2.metric("Chybné záznamy", pocet_chybnych)
@@ -372,8 +413,11 @@ else:
                                 st.rerun()
 
                         st.subheader("Správa úloh")
+                        if not ulohy:
+                            show_success("uloha_vymazat")
 
-                        with st.expander("Vytvoriť novú úlohu"):
+                        with st.expander("Vytvoriť novú úlohu", expanded=is_success_section("uloha_vytvorit")):
+                            show_success("uloha_vytvorit")
                             with st.form("vytvorit_ulohu_form"):
                                 nazov_ulohy = st.text_input("Názov úlohy")
                                 popis_ulohy = st.text_area("Popis úlohy")
@@ -401,13 +445,14 @@ else:
                                     )
                                     if vysledok is not None:
                                         if vysledok.status_code == 200:
-                                            st.success("Úloha bola vytvorená.")
+                                            set_success("uloha_vytvorit", f"Úloha '{nazov_ulohy}' bola úspešne vytvorená.")
                                             st.rerun()
                                         else:
                                             st.error(extract_error_detail(vysledok))
 
                         if ulohy:
-                            with st.expander("Upraviť úlohu"):
+                            with st.expander("Upraviť úlohu", expanded=is_success_section("uloha_upravit")):
+                                show_success("uloha_upravit")
                                 vybrana_uloha = st.selectbox(
                                     "Vyberte úlohu:",
                                     ulohy,
@@ -456,12 +501,13 @@ else:
                                         )
                                         if vysledok is not None:
                                             if vysledok.status_code == 200:
-                                                st.success("Úloha bola upravená.")
+                                                set_success("uloha_upravit", f"Úloha '{novy_nazov_ulohy}' bola úspešne upravená.")
                                                 st.rerun()
                                             else:
                                                 st.error(extract_error_detail(vysledok))
 
-                            with st.expander("Vymazať úlohu"):
+                            with st.expander("Vymazať úlohu", expanded=is_success_section("uloha_vymazat")):
+                                show_success("uloha_vymazat")
                                 uloha_na_vymazanie = st.selectbox(
                                     "Vyberte úlohu:",
                                     ulohy,
@@ -476,7 +522,7 @@ else:
                                     )
                                     if vysledok is not None:
                                         if vysledok.status_code == 200:
-                                            st.success("Úloha bola vymazaná.")
+                                            set_success("uloha_vymazat", f"Úloha '{uloha_na_vymazanie['nazov']}' bola úspešne vymazaná.")
                                             st.rerun()
                                         else:
                                             st.error(extract_error_detail(vysledok))
@@ -606,6 +652,7 @@ else:
     if tab_pouzivatelia is not None:
         with tab_pouzivatelia:
             st.header("Správa používateľov a rolí")
+            show_success("pouzivatelia")
             res_users = api_request("GET", "/pouzivatelia")
 
             if res_users is not None and res_users.status_code == 200:
@@ -636,7 +683,11 @@ else:
                             )
                             if vysledok is not None:
                                 if vysledok.status_code == 200:
-                                    st.success("Rola používateľa bola zmenená.")
+                                    set_success(
+                                        "pouzivatelia",
+                                        f"Rola používateľa '{vybrany_pouzivatel['meno']}' "
+                                        f"bola úspešne zmenená na '{nova_rola}'."
+                                    )
                                     st.rerun()
                                 else:
                                     st.error(extract_error_detail(vysledok))
