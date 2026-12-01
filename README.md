@@ -25,8 +25,10 @@ studijna_skupina/
 ├── klient/
 │   └── app.py          # Používateľské rozhranie v Streamlite
 ├── data/
-│   ├── ulohy.csv       # Vzorový CSV súbor na import úloh (obsahuje aj 1 chybný záznam)
-│   └── ulohy.json      # Vzorový JSON súbor na import úloh (obsahuje aj 1 chybný záznam)
+│   ├── ulohy.csv       # Vzorový CSV súbor na import úloh (obsahuje aj 2 chybné záznamy)
+│   └── ulohy.json      # Vzorový JSON súbor na import úloh (obsahuje aj 2 chybné záznamy)
+├── tests/
+│   └── test_api.py     # Unit testy (CRUD, validácia e-mailu a hesla, analytika)
 ├── requirements.txt    # Zoznam Python závislostí
 └── README.md           # Dokumentácia projektu
 ```
@@ -65,6 +67,14 @@ streamlit run klient/app.py
 ```
 
 Aplikácia sa otvorí v prehliadači na adrese [http://localhost:8501](http://localhost:8501).
+
+### 4. Spustenie unit testov
+
+Unit testy využívajú štandardný modul `unittest` a bežia nad izolovanou dočasnou DuckDB databázou, takže nemenia hlavný databázový súbor. Overujú validáciu e-mailu a hesla (`bcrypt`), všetky CRUD operácie pre skupiny aj úlohy a všetky 3 analytické SQL dotazy.
+
+```bash
+python -m unittest discover -s tests -v
+```
 
 ---
 
