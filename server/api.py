@@ -915,3 +915,226 @@ async def importovat_ulohy(
     }
 
 
+@app.get("/analytika/uspesnost-skupin")
+def analytika_uspesnost_skupin(current_user: dict = Depends(get_current_user)):
+    con = get_connection()
+    try:
+        if current_user["rola"] == "admin":
+            rows = con.execute(
+                """
+                SELECT
+                    s.id,
+                    s.nazov,
+                    COUNT(u.id) AS celkom,
+                    SUM(CASE WHEN u.stav = 'OPEN' THEN 1 ELSE 0 END) AS pocet_open,
+                    SUM(CASE WHEN u.stav = 'IN PROGRESS' THEN 1 ELSE 0 END) AS pocet_in_progress,
+                    SUM(CASE WHEN u.stav = 'DONE' THEN 1 ELSE 0 END) AS pocet_done,
+                    CASE
+                        WHEN COUNT(u.id) = 0 THEN 0.0
+                        ELSE ROUND(
+                            100.0 * SUM(CASE WHEN u.stav = 'DONE' THEN 1 ELSE 0 END) / COUNT(u.id),
+                            1
+                        )
+                    END AS uspesnost_percent
+                FROM skupiny s
+                LEFT JOIN ulohy u ON s.id = u.skupina_id
+                GROUP BY s.id, s.nazov
+                ORDER BY uspesnost_percent DESC, celkom DESC, s.id
+                """
+            ).fetchall()
+        else:
+            rows = con.execute(
+                """
+                SELECT
+                    s.id,
+                    s.nazov,
+                    COUNT(u.id) AS celkom,
+                    SUM(CASE WHEN u.stav = 'OPEN' THEN 1 ELSE 0 END) AS pocet_open,
+                    SUM(CASE WHEN u.stav = 'IN PROGRESS' THEN 1 ELSE 0 END) AS pocet_in_progress,
+                    SUM(CASE WHEN u.stav = 'DONE' THEN 1 ELSE 0 END) AS pocet_done,
+                    CASE
+                        WHEN COUNT(u.id) = 0 THEN 0.0
+                        ELSE ROUND(
+                            100.0 * SUM(CASE WHEN u.stav = 'DONE' THEN 1 ELSE 0 END) / COUNT(u.id),
+                            1
+                        )
+                    END AS uspesnost_percent
+                FROM skupiny s
+                JOIN clenovia_skupin c ON s.id = c.skupina_id
+                LEFT JOIN ulohy u ON s.id = u.skupina_id
+                WHERE c.pouzivatel_id = ?
+                GROUP BY s.id, s.nazov
+                ORDER BY uspesnost_percent DESC, celkom DESC, s.id
+                """,
+                [current_user["id"]]
+            ).fetchall()
+    finally:
+        con.close()
+
+    return [
+        {
+            "skupina_id": row[0],
+            "nazov": row[1],
+            "celkom": int(row[2] or 0),
+            "open": int(row[3] or 0),
+            "in_progress": int(row[4] or 0),
+            "done": int(row[5] or 0),
+            "uspesnost_percent": float(row[6] or 0.0)
+        }
+        for row in rows
+    ]
+
+
+@app.get("/analytika/terminy")
+def analytika_terminy(current_user: dict = Depends(get_current_user)):
+    con = get_connection()
+    try:
+        if current_user["rola"] == "admin":
+            suhrn = con.execute(
+                """
+                SELECT
+                    COALESCE(SUM(CASE WHEN termin < CURRENT_DATE AND stav != 'DONE' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN termin >= CURRENT_DATE AND stav != 'DONE' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN termin IS NULL AND stav != 'DONE' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN stav = 'DONE' THEN 1 ELSE 0 END), 0)
+                FROM ulohy
+                """
+            ).fetchone()
+
+            podla_datumu = con.execute(
+                """
+                SELECT
+                    termin,
+                    COUNT(*) AS celkom,
+                    SUM(CASE WHEN stav = 'DONE' THEN 1 ELSE 0 END) AS dokoncene,
+                    SUM(CASE WHEN stav != 'DONE' THEN 1 ELSE 0 END) AS nedokoncene,
+                    SUM(CASE WHEN termin < CURRENT_DATE AND stav != 'DONE' THEN 1 ELSE 0 END) AS po_termine
+                FROM ulohy
+                WHERE termin IS NOT NULL
+                GROUP BY termin
+                ORDER BY termin
+                """
+            ).fetchall()
+        else:
+            suhrn = con.execute(
+                """
+                SELECT
+                    COALESCE(SUM(CASE WHEN u.termin < CURRENT_DATE AND u.stav != 'DONE' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN u.termin >= CURRENT_DATE AND u.stav != 'DONE' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN u.termin IS NULL AND u.stav != 'DONE' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN u.stav = 'DONE' THEN 1 ELSE 0 END), 0)
+                FROM ulohy u
+                JOIN clenovia_skupin c ON u.skupina_id = c.skupina_id
+                WHERE c.pouzivatel_id = ?
+                """,
+                [current_user["id"]]
+            ).fetchone()
+
+            podla_datumu = con.execute(
+                """
+                SELECT
+                    u.termin,
+                    COUNT(*) AS celkom,
+                    SUM(CASE WHEN u.stav = 'DONE' THEN 1 ELSE 0 END) AS dokoncene,
+                    SUM(CASE WHEN u.stav != 'DONE' THEN 1 ELSE 0 END) AS nedokoncene,
+                    SUM(CASE WHEN u.termin < CURRENT_DATE AND u.stav != 'DONE' THEN 1 ELSE 0 END) AS po_termine
+                FROM ulohy u
+                JOIN clenovia_skupin c ON u.skupina_id = c.skupina_id
+                WHERE c.pouzivatel_id = ? AND u.termin IS NOT NULL
+                GROUP BY u.termin
+                ORDER BY u.termin
+                """,
+                [current_user["id"]]
+            ).fetchall()
+    finally:
+        con.close()
+
+    return {
+        "suhrn": {
+            "po_termine": int(suhrn[0] or 0),
+            "nadchadzajuce": int(suhrn[1] or 0),
+            "bez_terminu": int(suhrn[2] or 0),
+            "dokoncene": int(suhrn[3] or 0)
+        },
+        "podla_datumu": [
+            {
+                "termin": row[0].isoformat(),
+                "celkom": int(row[1] or 0),
+                "dokoncene": int(row[2] or 0),
+                "nedokoncene": int(row[3] or 0),
+                "po_termine": int(row[4] or 0)
+            }
+            for row in podla_datumu
+        ]
+    }
+
+
+@app.get("/analytika/aktivita-skupin")
+def analytika_aktivita_skupin(current_user: dict = Depends(get_current_user)):
+    con = get_connection()
+    try:
+        if current_user["rola"] == "admin":
+            rows = con.execute(
+                """
+                SELECT
+                    s.id,
+                    s.nazov,
+                    COUNT(DISTINCT c.pouzivatel_id) AS pocet_clenov,
+                    COUNT(DISTINCT u.id) AS pocet_uloh,
+                    COALESCE(
+                        ROUND(
+                            COUNT(DISTINCT u.id) * 1.0 / NULLIF(COUNT(DISTINCT c.pouzivatel_id), 0),
+                            2
+                        ),
+                        0.0
+                    ) AS priemer_uloh_na_clena
+                FROM skupiny s
+                LEFT JOIN clenovia_skupin c ON s.id = c.skupina_id
+                LEFT JOIN ulohy u ON s.id = u.skupina_id
+                GROUP BY s.id, s.nazov
+                ORDER BY pocet_uloh DESC, pocet_clenov DESC, s.id
+                """
+            ).fetchall()
+        else:
+            rows = con.execute(
+                """
+                SELECT
+                    s.id,
+                    s.nazov,
+                    COUNT(DISTINCT c.pouzivatel_id) AS pocet_clenov,
+                    COUNT(DISTINCT u.id) AS pocet_uloh,
+                    COALESCE(
+                        ROUND(
+                            COUNT(DISTINCT u.id) * 1.0 / NULLIF(COUNT(DISTINCT c.pouzivatel_id), 0),
+                            2
+                        ),
+                        0.0
+                    ) AS priemer_uloh_na_clena
+                FROM skupiny s
+                LEFT JOIN clenovia_skupin c ON s.id = c.skupina_id
+                LEFT JOIN ulohy u ON s.id = u.skupina_id
+                WHERE s.id IN (
+                    SELECT skupina_id
+                    FROM clenovia_skupin
+                    WHERE pouzivatel_id = ?
+                )
+                GROUP BY s.id, s.nazov
+                ORDER BY pocet_uloh DESC, pocet_clenov DESC, s.id
+                """,
+                [current_user["id"]]
+            ).fetchall()
+    finally:
+        con.close()
+
+    return [
+        {
+            "skupina_id": row[0],
+            "nazov": row[1],
+            "pocet_clenov": int(row[2] or 0),
+            "pocet_uloh": int(row[3] or 0),
+            "priemer_uloh_na_clena": float(row[4] or 0.0)
+        }
+        for row in rows
+    ]
+
+
