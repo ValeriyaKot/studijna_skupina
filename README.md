@@ -87,16 +87,11 @@ python -m unittest discover -s tests -v
 
 ## Diagram architektúry
 
-```mermaid
-flowchart LR
-    UI["Streamlit (klient/app.py)"]
-    API["FastAPI + Pydantic (server/api.py, auth.py, modely.py)"]
-    DB[("DuckDB (studijna_skupina.duckdb)")]
-
-    UI -- "HTTP / JSON + Bearer JWT token" --> API
-    API -- "JSON odpovede a chybové kódy" --> UI
-    API -- "Parametrizované SQL dotazy (?)" --> DB
-    DB -- "Výsledky dotazov a agregácií" --> API
+```text
++-----------------------+   HTTP / JSON + JWT   +----------------------------------+   SQL (?)   +---------------------------+
+|       Streamlit       | <-------------------> |        FastAPI + Pydantic        | <---------> |          DuckDB           |
+|    (klient/app.py)    |                       | (api.py, auth.py, modely.py, db) |             | (studijna_skupina.duckdb) |
++-----------------------+                       +----------------------------------+             +---------------------------+
 ```
 
 ---
