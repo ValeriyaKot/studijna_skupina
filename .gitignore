@@ -218,3 +218,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# DuckDB database files
+*.duckdb
+*.duckdb.wal
+
+# IDE & macOS
+.idea/
+.DS_Store
+
