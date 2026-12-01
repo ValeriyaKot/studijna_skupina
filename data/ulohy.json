@@ -1,22 +1,85 @@
 [
     {
         "skupina_id": 1,
-        "nazov": "Uloha z Pythonu",
-        "popis": "Praca s funkciami",
-        "stav": "OPEN",
-        "termin": "2026-12-05"
+        "nazov": "Diferencialny pocet",
+        "popis": "Priklady na extremy funkcii",
+        "stav": "DONE",
+        "termin": "2026-11-25"
     },
     {
         "skupina_id": 1,
-        "nazov": "Dokoncit projekt",
-        "popis": "Finalna verzia",
+        "nazov": "Krivkove integraly",
+        "popis": "Ulohy z prednasky c. 10",
+        "stav": "OPEN",
+        "termin": "2026-11-29"
+    },
+    {
+        "skupina_id": 2,
+        "nazov": "Objektove programovanie",
+        "popis": "Triedy, dedicnost a polymorfizmus",
         "stav": "DONE",
-        "termin": "2026-12-06"
+        "termin": "2026-11-27"
+    },
+    {
+        "skupina_id": 2,
+        "nazov": "REST API v FastAPI",
+        "popis": "Endpointy a validacia Pydantic",
+        "stav": "IN PROGRESS",
+        "termin": "2026-12-04"
+    },
+    {
+        "skupina_id": 2,
+        "nazov": "Prezentacia projektu",
+        "popis": "Pripravit slajdy na obhajobu",
+        "stav": "OPEN",
+        "termin": "2026-12-08"
+    },
+    {
+        "skupina_id": 3,
+        "nazov": "SQL agregacie",
+        "popis": "COUNT, AVG a CASE WHEN dotazy",
+        "stav": "DONE",
+        "termin": "2026-11-30"
+    },
+    {
+        "skupina_id": 3,
+        "nazov": "DuckDB analytika",
+        "popis": "Vypocet statistik splnenych uloh",
+        "stav": "IN PROGRESS",
+        "termin": "2026-12-05"
+    },
+    {
+        "skupina_id": 3,
+        "nazov": "Poznamky k semestralke",
+        "popis": "Zhrnutie databazovych prikazov",
+        "stav": "OPEN",
+        "termin": null
+    },
+    {
+        "skupina_id": 4,
+        "nazov": "TCP vs UDP porovnanie",
+        "popis": "Tabulka rozdielov a pouzitia",
+        "stav": "DONE",
+        "termin": "2026-11-26"
+    },
+    {
+        "skupina_id": 4,
+        "nazov": "VLAN konfiguracia",
+        "popis": "Prakticke zadanie v Packet Tracer",
+        "stav": "OPEN",
+        "termin": "2026-12-07"
     },
     {
         "skupina_id": 999,
         "nazov": "Chybna skupina",
-        "popis": "Neexistujuca skupina",
+        "popis": "Skupina neexistuje",
+        "stav": "OPEN",
+        "termin": "2026-12-09"
+    },
+    {
+        "skupina_id": 2,
+        "nazov": "A",
+        "popis": "Prilis kratky nazov ulohy",
         "stav": "OPEN",
         "termin": "2026-12-09"
     }

@@ -1,5 +1,15 @@
 skupina_id,nazov,popis,stav,termin
-1,Matematicka uloha,Vypocitat priklady,OPEN,2026-12-05
-1,Programovanie,Vytvorit Python program,IN PROGRESS,2026-12-06
-1,Databazy,Vypracovat SQL dotazy,DONE,2026-12-07
-1,Neplatny zaznam,Ukazka validacie,NEPLATNY_STAV,2026-12-08
+1,Linerna algebra opakovanie,Matice a determinanty,DONE,2026-11-24
+1,Funkcie viacerych premennych,Parcialne derivacie,OPEN,2026-11-27
+1,Priprava na zapocet z matiky,Vypocitat 10 prikladov,IN PROGRESS,2026-12-05
+2,Binarne stromy,Implementacia vyhladavacieho stromu,DONE,2026-11-26
+2,Hashovacie tabulky,Porovnanie kolizii v Pythone,IN PROGRESS,2026-12-04
+2,Asynchronne programovanie,Zaklady asyncio a FastAPI,OPEN,2026-12-09
+2,Dobrovolna uloha Python,Doplnkove cvicenia bez deadlinu,OPEN,
+3,SQL JOIN cvicenia,LEFT JOIN a INNER JOIN priklady,DONE,2026-11-28
+3,Indexy a transakcie,Teoria ACID vlastnosti,OPEN,2026-11-29
+3,Import CSV do DuckDB,Testovanie hromadneho importu,IN PROGRESS,2026-12-06
+4,DNS a DHCP protokoly,Prehlad fungovania sietovych sluzieb,DONE,2026-12-02
+4,Bezpecnost sieti,Firewall a sifrovanie TLS,OPEN,2026-12-10
+1,Chybny stav ulohy,Ukazka zamietnutia neplatneho stavu,NEPLATNY_STAV,2026-12-08
+999,Chybna skupina,Ukazka neexistujucej skupiny,OPEN,2026-12-08
