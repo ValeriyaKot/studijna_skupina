@@ -1,7 +1,8 @@
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Depends
 
-from server.db import get_connection
+from server.db import get_connection, init_db
 import csv
 import json
 import io
@@ -24,10 +25,17 @@ from server.auth import (
 )
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
 app = FastAPI(
     title="Studijna skupina",
     description="Aplikacia na spravu studijnych skupin a uloh",
-    version="1.0"
+    version="1.0",
+    lifespan=lifespan
 )
 
 
