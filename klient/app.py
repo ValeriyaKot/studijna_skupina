@@ -200,31 +200,47 @@ else:
 
             st.subheader("Pridať sa do skupiny")
             show_success("pridat_sa")
-            with st.form("pridat_sa_form"):
-                skupina_id_nova = st.number_input(
-                    "ID skupiny",
-                    min_value=1,
-                    step=1
-                )
-                odoslat = st.form_submit_button("Pridať sa")
+            res_vsetky = api_request("GET", "/skupiny?vsetky=true")
+            vsetky_skupiny = (
+                res_vsetky.json()
+                if res_vsetky is not None and res_vsetky.status_code == 200
+                else []
+            )
+            moje_skupiny_ids = {s["id"] for s in skupiny}
+            skupiny_na_pridanie = (
+                vsetky_skupiny
+                if je_admin
+                else [s for s in vsetky_skupiny if s["id"] not in moje_skupiny_ids]
+            )
 
-                if odoslat:
-                    vysledok = api_request(
-                        "POST",
-                        f"/skupiny/{int(skupina_id_nova)}/pridat-sa"
+            if skupiny_na_pridanie:
+                with st.form("pridat_sa_form"):
+                    vybrana_skupina_pridat = st.selectbox(
+                        "Vyberte skupinu:",
+                        skupiny_na_pridanie,
+                        format_func=lambda s: f"{s['nazov']} (ID: {s['id']})"
                     )
-                    if vysledok is not None:
-                        if vysledok.status_code == 200:
-                            set_success(
-                                "pridat_sa",
-                                vysledok.json().get(
-                                    "message",
-                                    "Boli ste úspešne pridaný do skupiny."
+                    odoslat = st.form_submit_button("Pridať sa")
+
+                    if odoslat:
+                        vysledok = api_request(
+                            "POST",
+                            f"/skupiny/{vybrana_skupina_pridat['id']}/pridat-sa"
+                        )
+                        if vysledok is not None:
+                            if vysledok.status_code == 200:
+                                set_success(
+                                    "pridat_sa",
+                                    vysledok.json().get(
+                                        "message",
+                                        f"Boli ste úspešne pridaný do skupiny '{vybrana_skupina_pridat['nazov']}'."
+                                    )
                                 )
-                            )
-                            st.rerun()
-                        else:
-                            st.error(extract_error_detail(vysledok))
+                                st.rerun()
+                            else:
+                                st.error(extract_error_detail(vysledok))
+            else:
+                st.info("Ste členom všetkých dostupných skupín.")
 
             if je_admin:
                 st.subheader("Správa skupín")

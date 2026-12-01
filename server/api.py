@@ -194,11 +194,14 @@ def zmenit_rolu_pouzivatela(
 
 
 @app.get("/skupiny")
-def get_skupiny(current_user: dict = Depends(get_current_user)):
+def get_skupiny(
+    vsetky: bool = False,
+    current_user: dict = Depends(get_current_user)
+):
 
     con = get_connection()
 
-    if current_user["rola"] == "admin":
+    if vsetky or current_user["rola"] == "admin":
 
         result = con.execute(
             """
