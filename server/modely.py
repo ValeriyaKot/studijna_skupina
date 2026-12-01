@@ -78,6 +78,7 @@ class UlohaCreate(BaseModel):
     popis: str | None = None
     stav: StavUlohy = "OPEN"
     termin: date | None = None
+    priradeny_id: int | None = None
 
     @field_validator("nazov")
     @classmethod
@@ -90,6 +91,7 @@ class UlohaUpdate(BaseModel):
     popis: str | None = None
     stav: StavUlohy | None = None
     termin: date | None = None
+    priradeny_id: int | None = None
 
     @field_validator("nazov")
     @classmethod

@@ -198,34 +198,33 @@ else:
         if response is not None and response.status_code == 200:
             skupiny = response.json()
 
-            if not je_admin:
-                with st.expander("Pridať sa do skupiny", expanded=is_success_section("pridat_sa")):
-                    show_success("pridat_sa")
-                    with st.form("pridat_sa_form"):
-                        skupina_id_nova = st.number_input(
-                            "ID skupiny",
-                            min_value=1,
-                            step=1
-                        )
-                        odoslat = st.form_submit_button("Pridať sa")
+            st.subheader("Pridať sa do skupiny")
+            show_success("pridat_sa")
+            with st.form("pridat_sa_form"):
+                skupina_id_nova = st.number_input(
+                    "ID skupiny",
+                    min_value=1,
+                    step=1
+                )
+                odoslat = st.form_submit_button("Pridať sa")
 
-                        if odoslat:
-                            vysledok = api_request(
-                                "POST",
-                                f"/skupiny/{int(skupina_id_nova)}/pridat-sa"
+                if odoslat:
+                    vysledok = api_request(
+                        "POST",
+                        f"/skupiny/{int(skupina_id_nova)}/pridat-sa"
+                    )
+                    if vysledok is not None:
+                        if vysledok.status_code == 200:
+                            set_success(
+                                "pridat_sa",
+                                vysledok.json().get(
+                                    "message",
+                                    "Boli ste úspešne pridaný do skupiny."
+                                )
                             )
-                            if vysledok is not None:
-                                if vysledok.status_code == 200:
-                                    set_success(
-                                        "pridat_sa",
-                                        vysledok.json().get(
-                                            "message",
-                                            "Boli ste úspešne pridaný do skupiny."
-                                        )
-                                    )
-                                    st.rerun()
-                                else:
-                                    st.error(extract_error_detail(vysledok))
+                            st.rerun()
+                        else:
+                            st.error(extract_error_detail(vysledok))
 
             if je_admin:
                 st.subheader("Správa skupín")
@@ -345,11 +344,96 @@ else:
 
                         if filtrovane_ulohy:
                             df = pd.DataFrame(filtrovane_ulohy)
-                            st.dataframe(df, hide_index=True)
+                            df["priradeny_meno"] = df["priradeny_meno"].fillna("-")
+                            st.dataframe(
+                                df[["id", "nazov", "popis", "stav", "termin", "priradeny_meno"]].rename(
+                                    columns={
+                                        "id": "ID",
+                                        "nazov": "Názov",
+                                        "popis": "Popis",
+                                        "stav": "Stav",
+                                        "termin": "Termín",
+                                        "priradeny_meno": "Priradený"
+                                    }
+                                ),
+                                hide_index=True
+                            )
                         else:
                             st.info("Pre vybraný filter neexistujú žiadne úlohy.")
 
                         st.write(f"Počet zobrazených úloh: {len(filtrovane_ulohy)}")
+
+                        volne_ulohy = [
+                            u for u in ulohy
+                            if u.get("priradeny_id") is None
+                        ]
+                        moje_ulohy = [
+                            u for u in ulohy
+                            if pouzivatel and u.get("priradeny_id") == pouzivatel["id"]
+                        ]
+
+                        st.subheader("Vziať úlohu")
+                        show_success("uloha_vziat")
+                        if volne_ulohy:
+                            vybrana_volna = st.selectbox(
+                                "Vyberte voľnú úlohu:",
+                                volne_ulohy,
+                                format_func=lambda u: f"{u['nazov']} (ID: {u['id']}, {u['stav']})",
+                                key="vyber_volnej_ulohy"
+                            )
+                            if st.button("Vziať úlohu", key="btn_vziat_ulohu"):
+                                vysledok = api_request(
+                                    "PUT",
+                                    f"/ulohy/{vybrana_volna['id']}",
+                                    {
+                                        "priradeny_id": pouzivatel["id"],
+                                        "stav": "IN PROGRESS" if vybrana_volna["stav"] == "OPEN" else vybrana_volna["stav"]
+                                    }
+                                )
+                                if vysledok is not None:
+                                    if vysledok.status_code == 200:
+                                        set_success(
+                                            "uloha_vziat",
+                                            f"Úloha '{vybrana_volna['nazov']}' bola úspešne priradená vám."
+                                        )
+                                        st.rerun()
+                                    else:
+                                        st.error(extract_error_detail(vysledok))
+                        else:
+                            st.info("V tejto skupine nie sú žiadne voľné úlohy.")
+
+                        st.subheader("Upraviť stav mojej úlohy")
+                        show_success("uloha_stav")
+                        if moje_ulohy:
+                            vybrana_moja = st.selectbox(
+                                "Vyberte vašu úlohu:",
+                                moje_ulohy,
+                                format_func=lambda u: f"{u['nazov']} (ID: {u['id']}, {u['stav']})",
+                                key="vyber_mojej_ulohy"
+                            )
+                            novy_stav_mojej = st.selectbox(
+                                "Nový stav:",
+                                ["OPEN", "IN PROGRESS", "DONE"],
+                                index=["OPEN", "IN PROGRESS", "DONE"].index(vybrana_moja["stav"]),
+                                key="novy_stav_mojej_ulohy"
+                            )
+                            if st.button("Uložiť stav", key="btn_ulozit_stav"):
+                                vysledok = api_request(
+                                    "PUT",
+                                    f"/ulohy/{vybrana_moja['id']}",
+                                    {"stav": novy_stav_mojej}
+                                )
+                                if vysledok is not None:
+                                    if vysledok.status_code == 200:
+                                        set_success(
+                                            "uloha_stav",
+                                            f"Stav úlohy '{vybrana_moja['nazov']}' bol úspešne zmenený na '{novy_stav_mojej}'."
+                                        )
+                                        st.rerun()
+                                    else:
+                                        st.error(extract_error_detail(vysledok))
+                        else:
+                            st.info("Zatiaľ nemáte v tejto skupine žiadne vzaté úlohy.")
 
                         pocet_open = sum(1 for u in ulohy if u["stav"] == "OPEN")
                         pocet_in_progress = sum(1 for u in ulohy if u["stav"] == "IN PROGRESS")
@@ -416,6 +500,14 @@ else:
                         if not ulohy:
                             show_success("uloha_vymazat")
 
+                        res_zoznam_pouz = api_request("GET", "/pouzivatelia")
+                        zoznam_pouz = (
+                            res_zoznam_pouz.json()
+                            if res_zoznam_pouz is not None and res_zoznam_pouz.status_code == 200
+                            else []
+                        )
+                        moznosti_priradenia = [None] + zoznam_pouz
+
                         with st.expander("Vytvoriť novú úlohu", expanded=is_success_section("uloha_vytvorit")):
                             show_success("uloha_vytvorit")
                             with st.form("vytvorit_ulohu_form"):
@@ -429,6 +521,11 @@ else:
                                     "Termín úlohy",
                                     value=datetime.date.today()
                                 )
+                                priradeny_novy = st.selectbox(
+                                    "Priradiť používateľovi",
+                                    moznosti_priradenia,
+                                    format_func=lambda u: "Nikto" if u is None else f"{u['meno']} ({u['email']})"
+                                )
                                 odoslat = st.form_submit_button("Vytvoriť úlohu")
 
                                 if odoslat:
@@ -440,7 +537,8 @@ else:
                                             "nazov": nazov_ulohy,
                                             "popis": popis_ulohy,
                                             "stav": stav_ulohy,
-                                            "termin": termin_ulohy.isoformat()
+                                            "termin": termin_ulohy.isoformat(),
+                                            "priradeny_id": priradeny_novy["id"] if priradeny_novy else None
                                         }
                                     )
                                     if vysledok is not None:
@@ -466,6 +564,13 @@ else:
                                 else:
                                     povodny_termin = datetime.date.today()
 
+                                povodny_priradeny_id = vybrana_uloha.get("priradeny_id")
+                                index_priradenia = 0
+                                for idx, u in enumerate(moznosti_priradenia):
+                                    if u is not None and u["id"] == povodny_priradeny_id:
+                                        index_priradenia = idx
+                                        break
+
                                 with st.form("upravit_ulohu_form"):
                                     novy_nazov_ulohy = st.text_input(
                                         "Názov úlohy",
@@ -486,6 +591,12 @@ else:
                                         "Termín",
                                         value=povodny_termin
                                     )
+                                    novy_priradeny = st.selectbox(
+                                        "Priradiť používateľovi",
+                                        moznosti_priradenia,
+                                        index=index_priradenia,
+                                        format_func=lambda u: "Nikto" if u is None else f"{u['meno']} ({u['email']})"
+                                    )
                                     odoslat = st.form_submit_button("Uložiť zmeny")
 
                                     if odoslat:
@@ -496,7 +607,8 @@ else:
                                                 "nazov": novy_nazov_ulohy,
                                                 "popis": novy_popis_ulohy,
                                                 "stav": novy_stav_ulohy,
-                                                "termin": novy_termin_ulohy.isoformat()
+                                                "termin": novy_termin_ulohy.isoformat(),
+                                                "priradeny_id": novy_priradeny["id"] if novy_priradeny else None
                                             }
                                         )
                                         if vysledok is not None:

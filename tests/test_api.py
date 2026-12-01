@@ -124,7 +124,7 @@ class TestCrudAndValidation(unittest.TestCase):
         api.upravit_ulohu(
             uid,
             UlohaUpdate(nazov="Uloha 1 upravena", popis="Novy popis", stav="DONE"),
-            admin=self.admin,
+            current_user=self.admin,
         )
         updated = api.zobrazit_ulohu(uid, current_user=self.admin)
         self.assertEqual(updated["nazov"], "Uloha 1 upravena")

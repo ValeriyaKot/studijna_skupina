@@ -52,8 +52,14 @@ def create_tables():
                 nazov VARCHAR NOT NULL,
                 popis VARCHAR,
                 stav VARCHAR DEFAULT 'OPEN',
-                termin DATE
+                termin DATE,
+                priradeny_id INTEGER
             )
+        """)
+
+        con.execute("""
+            ALTER TABLE ulohy
+            ADD COLUMN IF NOT EXISTS priradeny_id INTEGER
         """)
     finally:
         con.close()

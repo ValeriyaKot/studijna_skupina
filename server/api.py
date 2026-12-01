@@ -510,10 +510,11 @@ def zobrazit_ulohy_skupiny(
 
     vysledok = con.execute(
         """
-        SELECT id, skupina_id, nazov, popis, stav, termin
-        FROM ulohy
-        WHERE skupina_id = ?
-        ORDER BY id
+        SELECT u.id, u.skupina_id, u.nazov, u.popis, u.stav, u.termin, u.priradeny_id, p.meno
+        FROM ulohy u
+        LEFT JOIN pouzivatelia p ON u.priradeny_id = p.id
+        WHERE u.skupina_id = ?
+        ORDER BY u.id
         """,
         [skupina_id]
     ).fetchall()
@@ -527,7 +528,9 @@ def zobrazit_ulohy_skupiny(
             "nazov": uloha[2],
             "popis": uloha[3],
             "stav": uloha[4],
-            "termin": uloha[5]
+            "termin": uloha[5],
+            "priradeny_id": uloha[6],
+            "priradeny_meno": uloha[7]
         }
         for uloha in vysledok
     ]
@@ -574,15 +577,17 @@ def zobrazit_ulohy(
 
         if current_user["rola"] == "admin":
             query = """
-                SELECT u.id, u.skupina_id, u.nazov, u.popis, u.stav, u.termin
+                SELECT u.id, u.skupina_id, u.nazov, u.popis, u.stav, u.termin, u.priradeny_id, p.meno
                 FROM ulohy u
+                LEFT JOIN pouzivatelia p ON u.priradeny_id = p.id
             """
         else:
             query = """
-                SELECT u.id, u.skupina_id, u.nazov, u.popis, u.stav, u.termin
+                SELECT u.id, u.skupina_id, u.nazov, u.popis, u.stav, u.termin, u.priradeny_id, p.meno
                 FROM ulohy u
                 JOIN clenovia_skupin c
                     ON u.skupina_id = c.skupina_id
+                LEFT JOIN pouzivatelia p ON u.priradeny_id = p.id
             """
             conditions.append("c.pouzivatel_id = ?")
             params.append(current_user["id"])
@@ -611,7 +616,9 @@ def zobrazit_ulohy(
             "nazov": uloha[2],
             "popis": uloha[3],
             "stav": uloha[4],
-            "termin": uloha[5]
+            "termin": uloha[5],
+            "priradeny_id": uloha[6],
+            "priradeny_meno": uloha[7]
         }
         for uloha in vysledok
     ]
@@ -626,9 +633,10 @@ def zobrazit_ulohu(
 
     uloha = con.execute(
         """
-        SELECT id, skupina_id, nazov, popis, stav, termin
-        FROM ulohy
-        WHERE id = ?
+        SELECT u.id, u.skupina_id, u.nazov, u.popis, u.stav, u.termin, u.priradeny_id, p.meno
+        FROM ulohy u
+        LEFT JOIN pouzivatelia p ON u.priradeny_id = p.id
+        WHERE u.id = ?
         """,
         [uloha_id]
     ).fetchone()
@@ -665,7 +673,9 @@ def zobrazit_ulohu(
         "nazov": uloha[2],
         "popis": uloha[3],
         "stav": uloha[4],
-        "termin": uloha[5]
+        "termin": uloha[5],
+        "priradeny_id": uloha[6],
+        "priradeny_meno": uloha[7]
     }
 
 
@@ -688,6 +698,18 @@ def vytvorit_ulohu(
             detail="Skupina neexistuje"
         )
 
+    if uloha.priradeny_id is not None:
+        pouzivatel = con.execute(
+            "SELECT id FROM pouzivatelia WHERE id = ?",
+            [uloha.priradeny_id]
+        ).fetchone()
+        if pouzivatel is None:
+            con.close()
+            raise HTTPException(
+                status_code=404,
+                detail="Pouzivatel neexistuje"
+            )
+
     new_id = con.execute(
         "SELECT COALESCE(MAX(id), 0) + 1 FROM ulohy"
     ).fetchone()[0]
@@ -695,8 +717,8 @@ def vytvorit_ulohu(
     con.execute(
         """
         INSERT INTO ulohy
-        (id, skupina_id, nazov, popis, stav, termin)
-        VALUES (?, ?, ?, ?, ?, ?)
+        (id, skupina_id, nazov, popis, stav, termin, priradeny_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         [
             new_id,
@@ -704,7 +726,8 @@ def vytvorit_ulohu(
             uloha.nazov,
             uloha.popis,
             uloha.stav,
-            uloha.termin
+            uloha.termin,
+            uloha.priradeny_id
         ]
     )
 
@@ -720,13 +743,13 @@ def vytvorit_ulohu(
 def upravit_ulohu(
     uloha_id: int,
     uloha: UlohaUpdate,
-    admin: dict = Depends(get_admin_user)
+    current_user: dict = Depends(get_current_user)
 ):
     con = get_connection()
 
     povodna_uloha = con.execute(
         """
-        SELECT nazov, popis, stav, termin
+        SELECT skupina_id, nazov, popis, stav, termin, priradeny_id
         FROM ulohy
         WHERE id = ?
         """,
@@ -742,10 +765,57 @@ def upravit_ulohu(
 
     data = uloha.model_dump(exclude_unset=True)
 
-    novy_nazov = data.get("nazov", povodna_uloha[0])
-    novy_popis = data.get("popis", povodna_uloha[1])
-    novy_stav = data.get("stav", povodna_uloha[2])
-    novy_termin = data.get("termin", povodna_uloha[3])
+    if current_user["rola"] != "admin":
+        clenstvo = con.execute(
+            """
+            SELECT pouzivatel_id
+            FROM clenovia_skupin
+            WHERE pouzivatel_id = ? AND skupina_id = ?
+            """,
+            [current_user["id"], povodna_uloha[0]]
+        ).fetchone()
+
+        if clenstvo is None:
+            con.close()
+            raise HTTPException(
+                status_code=403,
+                detail="Nemate pristup k tejto ulohe"
+            )
+
+        povolene_polia = {"stav", "priradeny_id"}
+        if any(pole not in povolene_polia for pole in data):
+            con.close()
+            raise HTTPException(
+                status_code=403,
+                detail="Clen moze iba vziat ulohu a menit jej stav"
+            )
+
+        povodny_priradeny = povodna_uloha[5]
+        if "priradeny_id" in data:
+            if data["priradeny_id"] != current_user["id"]:
+                con.close()
+                raise HTTPException(
+                    status_code=403,
+                    detail="Mozete priradit ulohu iba sebe"
+                )
+            if povodny_priradeny is not None and povodny_priradeny != current_user["id"]:
+                con.close()
+                raise HTTPException(
+                    status_code=403,
+                    detail="Tuto ulohu si uz vzal iny pouzivatel"
+                )
+        elif povodny_priradeny != current_user["id"]:
+            con.close()
+            raise HTTPException(
+                status_code=403,
+                detail="Mozete menit stav iba na ulohe, ktoru ste si vzali"
+            )
+
+    novy_nazov = data.get("nazov", povodna_uloha[1])
+    novy_popis = data.get("popis", povodna_uloha[2])
+    novy_stav = data.get("stav", povodna_uloha[3])
+    novy_termin = data.get("termin", povodna_uloha[4])
+    novy_priradeny = data.get("priradeny_id", povodna_uloha[5])
 
     if novy_nazov is None:
         con.close()
@@ -761,10 +831,22 @@ def upravit_ulohu(
             detail="Stav ulohy nemoze byt prazdny"
         )
 
+    if novy_priradeny is not None:
+        pouzivatel = con.execute(
+            "SELECT id FROM pouzivatelia WHERE id = ?",
+            [novy_priradeny]
+        ).fetchone()
+        if pouzivatel is None:
+            con.close()
+            raise HTTPException(
+                status_code=404,
+                detail="Pouzivatel neexistuje"
+            )
+
     con.execute(
         """
         UPDATE ulohy
-        SET nazov = ?, popis = ?, stav = ?, termin = ?
+        SET nazov = ?, popis = ?, stav = ?, termin = ?, priradeny_id = ?
         WHERE id = ?
         """,
         [
@@ -772,6 +854,7 @@ def upravit_ulohu(
             novy_popis,
             novy_stav,
             novy_termin,
+            novy_priradeny,
             uloha_id
         ]
     )
