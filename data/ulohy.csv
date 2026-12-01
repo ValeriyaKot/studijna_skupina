@@ -1,6 +1,4 @@
 skupina_id,nazov,popis,stav,termin
-1,Vypracovat ulohu,Python cvicenie,OPEN,2026-12-01
-1,Naucit sa SQL,Databazy,DONE,2026-12-02
-1,Pripravit prezentaciu,Projekt,IN PROGRESS,2026-12-03
-999,Neplatna skupina,Test,OPEN,2026-12-04
-1,X,Prilis kratky nazov,OPEN,2026-12-05
+1,Matematicka uloha,Vypocitat priklady,OPEN,2026-12-05
+1,Programovanie,Vytvorit Python program,IN PROGRESS,2026-12-06
+1,Databazy,Vypracovat SQL dotazy,DONE,2026-12-07

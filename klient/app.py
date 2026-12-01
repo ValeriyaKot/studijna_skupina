@@ -428,6 +428,69 @@ else:
 
                 if pouzivatel and pouzivatel["rola"] == "admin":
 
+                    st.subheader("Import úloh zo súboru")
+
+                    nahrany_subor = st.file_uploader(
+                        "Vyberte CSV alebo JSON súbor",
+                        type=["csv", "json"]
+                    )
+
+                    if nahrany_subor is not None:
+
+                        if st.button("Importovať úlohy"):
+
+                            headers = {
+                                "Authorization": f"Bearer {st.session_state.token}"
+                            }
+
+                            files = {
+
+                                "subor": (
+                                    nahrany_subor.name,
+                                    nahrany_subor.getvalue(),
+                                    nahrany_subor.type
+                                )
+
+                            }
+
+                            try:
+                                vysledok = requests.post(
+                                    f"{API_URL}/ulohy/import",
+                                    headers=headers,
+                                    files=files
+                                )
+
+                                if vysledok.status_code == 200:
+                                    data = vysledok.json()
+
+                                    st.success(
+                                        data.get("sprava", data.get("message", "Import bol úspešný."))
+                                    )
+
+                                    importovane = data.get(
+                                        "importovane",
+                                        data.get("pocet_importovanych", data.get("imported", 0))
+                                    )
+                                    st.write(f"Importované úlohy: {importovane}")
+
+                                    chyby = data.get("chyby", data.get("errors", []))
+                                    st.write(f"Chybné záznamy: {len(chyby)}")
+
+                                    if chyby:
+                                        st.warning("Niektoré úlohy sa nepodarilo importovať:")
+                                        for chyba in chyby:
+                                            st.write(chyba)
+
+                                else:
+                                    try:
+                                        chyba = vysledok.json().get("detail", vysledok.text)
+                                    except ValueError:
+                                        chyba = vysledok.text
+                                    st.error(f"Import sa nepodaril: {chyba}")
+
+                            except requests.exceptions.ConnectionError:
+                                st.error("Server nie je dostupný.")
+
                     st.header("Správa úloh")
 
 
