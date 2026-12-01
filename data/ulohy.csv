@@ -2,3 +2,4 @@ skupina_id,nazov,popis,stav,termin
 1,Matematicka uloha,Vypocitat priklady,OPEN,2026-12-05
 1,Programovanie,Vytvorit Python program,IN PROGRESS,2026-12-06
 1,Databazy,Vypracovat SQL dotazy,DONE,2026-12-07
+1,Neplatny zaznam,Ukazka validacie,NEPLATNY_STAV,2026-12-08

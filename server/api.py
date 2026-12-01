@@ -11,9 +11,9 @@ from fastapi import UploadFile, File
 from pydantic import ValidationError
 
 from server.modely import (
-    PouzivatelCreate, PouzivatelLogin,
+    PouzivatelCreate, PouzivatelLogin, PouzivatelRolaUpdate,
     SkupinaCreate, SkupinaUpdate,
-    UlohaCreate, UlohaUpdate
+    UlohaCreate, UlohaUpdate, StavUlohy
 )
 
 from server.auth import (
@@ -127,6 +127,70 @@ def login(user: PouzivatelLogin):
 def get_me(current_user: dict = Depends(get_current_user)):
 
     return current_user
+
+
+@app.get("/pouzivatelia")
+def get_pouzivatelia(admin: dict = Depends(get_admin_user)):
+    con = get_connection()
+    try:
+        rows = con.execute(
+            """
+            SELECT id, meno, email, rola
+            FROM pouzivatelia
+            ORDER BY id
+            """
+        ).fetchall()
+    finally:
+        con.close()
+
+    return [
+        {
+            "id": row[0],
+            "meno": row[1],
+            "email": row[2],
+            "rola": row[3]
+        }
+        for row in rows
+    ]
+
+
+@app.put("/pouzivatelia/{user_id}/rola")
+def zmenit_rolu_pouzivatela(
+    user_id: int,
+    zmena: PouzivatelRolaUpdate,
+    admin: dict = Depends(get_admin_user)
+):
+    if user_id == admin["id"] and zmena.rola != "admin":
+        raise HTTPException(
+            status_code=400,
+            detail="Nemozete odobrat rolu admin sam sebe"
+        )
+
+    con = get_connection()
+    try:
+        user = con.execute(
+            "SELECT id, meno, email, rola FROM pouzivatelia WHERE id = ?",
+            [user_id]
+        ).fetchone()
+
+        if user is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Pouzivatel neexistuje"
+            )
+
+        con.execute(
+            "UPDATE pouzivatelia SET rola = ? WHERE id = ?",
+            [zmena.rola, user_id]
+        )
+    finally:
+        con.close()
+
+    return {
+        "message": "Rola pouzivatela bola zmenena",
+        "user_id": user_id,
+        "rola": zmena.rola
+    }
 
 
 @app.get("/skupiny")
@@ -469,6 +533,90 @@ def zobrazit_ulohy_skupiny(
     ]
 
 
+@app.get("/ulohy")
+def zobrazit_ulohy(
+    skupina_id: int | None = None,
+    stav: StavUlohy | None = None,
+    current_user: dict = Depends(get_current_user)
+):
+    con = get_connection()
+    try:
+        if skupina_id is not None:
+            skupina = con.execute(
+                "SELECT id FROM skupiny WHERE id = ?",
+                [skupina_id]
+            ).fetchone()
+
+            if skupina is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Skupina neexistuje"
+                )
+
+            if current_user["rola"] != "admin":
+                clenstvo = con.execute(
+                    """
+                    SELECT pouzivatel_id
+                    FROM clenovia_skupin
+                    WHERE pouzivatel_id = ? AND skupina_id = ?
+                    """,
+                    [current_user["id"], skupina_id]
+                ).fetchone()
+
+                if clenstvo is None:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Nemate pristup k tejto skupine"
+                    )
+
+        params = []
+        conditions = []
+
+        if current_user["rola"] == "admin":
+            query = """
+                SELECT u.id, u.skupina_id, u.nazov, u.popis, u.stav, u.termin
+                FROM ulohy u
+            """
+        else:
+            query = """
+                SELECT u.id, u.skupina_id, u.nazov, u.popis, u.stav, u.termin
+                FROM ulohy u
+                JOIN clenovia_skupin c
+                    ON u.skupina_id = c.skupina_id
+            """
+            conditions.append("c.pouzivatel_id = ?")
+            params.append(current_user["id"])
+
+        if skupina_id is not None:
+            conditions.append("u.skupina_id = ?")
+            params.append(skupina_id)
+
+        if stav is not None:
+            conditions.append("u.stav = ?")
+            params.append(stav)
+
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+
+        query += " ORDER BY u.id"
+
+        vysledok = con.execute(query, params).fetchall()
+    finally:
+        con.close()
+
+    return [
+        {
+            "id": uloha[0],
+            "skupina_id": uloha[1],
+            "nazov": uloha[2],
+            "popis": uloha[3],
+            "stav": uloha[4],
+            "termin": uloha[5]
+        }
+        for uloha in vysledok
+    ]
+
+
 @app.get("/ulohy/{uloha_id}")
 def zobrazit_ulohu(
     uloha_id: int,
@@ -669,7 +817,7 @@ async def importovat_ulohy(
 ):
     obsah = await subor.read()
 
-    nazov_suboru = subor.filename.lower()
+    nazov_suboru = (subor.filename or "").lower()
 
     try:
         text_suboru = obsah.decode("utf-8-sig")
@@ -694,55 +842,70 @@ async def importovat_ulohy(
         )
 
     con = get_connection()
-
     uspesne = 0
     chybne = []
 
-    for cislo, zaznam in enumerate(zaznamy, start=1):
+    try:
+        for cislo, zaznam in enumerate(zaznamy, start=1):
+            try:
+                if not isinstance(zaznam, dict):
+                    raise ValueError("Zaznam musi byt objekt")
 
-        try:
-            uloha = UlohaCreate.model_validate(zaznam)
-            skupina = con.execute(
-                "SELECT id FROM skupiny WHERE id = ?",
-                [uloha.skupina_id]
-            ).fetchone()
+                upraveny_zaznam = dict(zaznam)
+                if upraveny_zaznam.get("termin") == "":
+                    upraveny_zaznam["termin"] = None
+                if upraveny_zaznam.get("popis") == "":
+                    upraveny_zaznam["popis"] = None
 
-            if skupina is None:
-                raise ValueError(
-                    f"Skupina s ID {uloha.skupina_id} neexistuje"
+                uloha = UlohaCreate.model_validate(upraveny_zaznam)
+                skupina = con.execute(
+                    "SELECT id FROM skupiny WHERE id = ?",
+                    [uloha.skupina_id]
+                ).fetchone()
+
+                if skupina is None:
+                    raise ValueError(
+                        f"Skupina s ID {uloha.skupina_id} neexistuje"
+                    )
+
+                new_id = con.execute(
+                    "SELECT COALESCE(MAX(id), 0) + 1 FROM ulohy"
+                ).fetchone()[0]
+
+                con.execute(
+                    """
+                    INSERT INTO ulohy
+                    (id, skupina_id, nazov, popis, stav, termin)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        new_id,
+                        uloha.skupina_id,
+                        uloha.nazov,
+                        uloha.popis,
+                        uloha.stav,
+                        uloha.termin
+                    ]
                 )
 
+                uspesne += 1
 
-            new_id = con.execute(
-                "SELECT COALESCE(MAX(id), 0) + 1 FROM ulohy"
-            ).fetchone()[0]
-
-
-            con.execute(
-                """
-                INSERT INTO ulohy
-                (id, skupina_id, nazov, popis, stav, termin)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    new_id,
-                    uloha.skupina_id,
-                    uloha.nazov,
-                    uloha.popis,
-                    uloha.stav,
-                    uloha.termin
-                ]
-            )
-
-            uspesne += 1
-
-        except (ValidationError, ValueError) as chyba:
-            chybne.append({
-                "riadok": cislo,
-                "chyba": str(chyba)
-            })
-
-    con.close()
+            except ValidationError as chyba:
+                dovody = "; ".join(
+                    f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}"
+                    for err in chyba.errors()
+                )
+                chybne.append({
+                    "riadok": cislo,
+                    "chyba": dovody
+                })
+            except ValueError as chyba:
+                chybne.append({
+                    "riadok": cislo,
+                    "chyba": str(chyba)
+                })
+    finally:
+        con.close()
 
     return {
         "message": "Import bol dokonceny",

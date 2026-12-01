@@ -12,5 +12,12 @@
         "popis": "Finalna verzia",
         "stav": "DONE",
         "termin": "2026-12-06"
+    },
+    {
+        "skupina_id": 999,
+        "nazov": "Chybna skupina",
+        "popis": "Neexistujuca skupina",
+        "stav": "OPEN",
+        "termin": "2026-12-09"
     }
 ]
