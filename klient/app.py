@@ -1,15 +1,14 @@
-
-import streamlit as st
-import requests
-import pandas as pd
 import datetime
+import pandas as pd
+import requests
+import streamlit as st
 
 
 API_URL = "http://127.0.0.1:8000"
 
 
 st.set_page_config(
-    page_title="Studijna skupina",
+    page_title="Študijná skupina",
     page_icon="📚",
     layout="wide"
 )
@@ -21,609 +20,625 @@ if "token" not in st.session_state:
 if "pouzivatel" not in st.session_state:
     st.session_state.pouzivatel = None
 
+if "import_vysledok" not in st.session_state:
+    st.session_state.import_vysledok = None
 
 
-def api_request(method, endpoint, data=None):
+def extract_error_detail(response, default="Chyba pri spracovaní požiadavky."):
+    try:
+        payload = response.json()
+        detail = payload.get("detail", default)
+        if isinstance(detail, list):
+            parts = []
+            for item in detail:
+                loc = ".".join(str(x) for x in item.get("loc", []) if x != "body")
+                msg = item.get("msg", "")
+                parts.append(f"{loc}: {msg}" if loc else msg)
+            return "; ".join(parts) or default
+        return str(detail)
+    except ValueError:
+        return response.text or default
+
+
+def api_request(method, endpoint, data=None, files=None, handle_auth=True):
     headers = {}
 
     if st.session_state.token:
-        headers["Authorization"] = (
-            f"Bearer {st.session_state.token}"
-        )
+        headers["Authorization"] = f"Bearer {st.session_state.token}"
 
     try:
         response = requests.request(
             method,
             f"{API_URL}{endpoint}",
-            json=data,
-            headers=headers
+            json=data if files is None else None,
+            files=files,
+            headers=headers,
+            timeout=15
         )
-
-        return response
-
     except requests.exceptions.ConnectionError:
-        st.error("Server nie je dostupny.")
+        st.error("Server nie je dostupný.")
         return None
+    except requests.exceptions.Timeout:
+        st.error("Server neodpovedal včas.")
+        return None
+
+    if handle_auth and st.session_state.token and response.status_code == 401:
+        st.session_state.token = None
+        st.session_state.pouzivatel = None
+        st.warning("Relácia vypršala, prihláste sa znova.")
+        st.rerun()
+
+    return response
 
 
 st.title("📚 Študijná skupina")
-st.write("Aplikácia na správu študijných skupín a úloh.")
+st.write("Aplikácia na správu študijných skupín, úloh a ich analytiku.")
 
 
 if st.session_state.token is None:
-
     moznost = st.radio(
         "Vyberte akciu:",
         ["Prihlásenie", "Registrácia"],
         horizontal=True
     )
 
-
     if moznost == "Prihlásenie":
-
         st.subheader("Prihlásenie používateľa")
 
         with st.form("login_form"):
             email = st.text_input("E-mail")
-            heslo = st.text_input(
-                "Heslo",
-                type="password"
-            )
-
+            heslo = st.text_input("Heslo", type="password")
             odoslat = st.form_submit_button("Prihlásiť sa")
 
         if odoslat:
             response = api_request(
                 "POST",
                 "/login",
-                {
-                    "email": email,
-                    "heslo": heslo
-                }
+                {"email": email, "heslo": heslo},
+                handle_auth=False
             )
 
             if response is not None:
-
                 if response.status_code == 200:
                     vysledok = response.json()
+                    st.session_state.token = vysledok["access_token"]
 
-                    st.session_state.token = (
-                        vysledok["access_token"]
-                    )
-
-
-                    user_response = api_request(
-                        "GET",
-                        "/me"
-                    )
-
-                    if user_response is not None:
-                        st.session_state.pouzivatel = (
-                            user_response.json()
-                        )
+                    user_response = api_request("GET", "/me")
+                    if user_response is not None and user_response.status_code == 200:
+                        st.session_state.pouzivatel = user_response.json()
 
                     st.success("Prihlásenie bolo úspešné.")
                     st.rerun()
-
                 else:
-                    st.error("Nesprávny e-mail alebo heslo.")
-
+                    st.error(extract_error_detail(response, "Nesprávny e-mail alebo heslo."))
 
     else:
-
         st.subheader("Registrácia používateľa")
 
         with st.form("register_form"):
             meno = st.text_input("Meno")
             email = st.text_input("E-mail")
-            heslo = st.text_input(
-                "Heslo",
-                type="password"
-            )
-
+            heslo = st.text_input("Heslo", type="password")
             odoslat = st.form_submit_button("Registrovať sa")
 
         if odoslat:
             response = api_request(
                 "POST",
                 "/register",
-                {
-                    "meno": meno,
-                    "email": email,
-                    "heslo": heslo
-                }
+                {"meno": meno, "email": email, "heslo": heslo},
+                handle_auth=False
             )
 
             if response is not None:
-
                 if response.status_code == 200:
-                    st.success(
-                        "Registrácia bola úspešná. "
-                        "Teraz sa môžete prihlásiť."
-                    )
-
+                    st.success("Registrácia bola úspešná. Teraz sa môžete prihlásiť.")
                 else:
-                    try:
-                        chyba = response.json()["detail"]
-                    except Exception:
-                        chyba = "Registracia sa nepodarila."
-
-                    st.error(chyba)
-
+                    st.error(extract_error_detail(response, "Registrácia sa nepodarila."))
 
 else:
     pouzivatel = st.session_state.pouzivatel
-
+    je_admin = bool(pouzivatel and pouzivatel.get("rola") == "admin")
 
     st.sidebar.subheader("Používateľ")
-
     if pouzivatel:
-        st.sidebar.write(f"Meno: {pouzivatel['meno']}")
-        st.sidebar.write(f"Rola: {pouzivatel['rola']}")
-
+        st.sidebar.write(f"Meno: **{pouzivatel['meno']}**")
+        st.sidebar.write(f"E-mail: {pouzivatel['email']}")
+        st.sidebar.write(f"Rola: `{pouzivatel['rola']}`")
 
     if st.sidebar.button("Odhlásiť sa"):
         st.session_state.token = None
         st.session_state.pouzivatel = None
+        st.session_state.import_vysledok = None
         st.rerun()
 
-    st.title("Prehľad študijných skupín")
+    if je_admin:
+        tab_skupiny, tab_analytika, tab_pouzivatelia = st.tabs(
+            ["Skupiny a úlohy", "Analytika", "Používatelia"]
+        )
+    else:
+        tab_skupiny, tab_analytika = st.tabs(
+            ["Skupiny a úlohy", "Analytika"]
+        )
+        tab_pouzivatelia = None
 
+    with tab_skupiny:
+        st.header("Prehľad študijných skupín")
 
-    response = api_request("GET", "/skupiny")
+        response = api_request("GET", "/skupiny")
 
-    if response is not None and response.status_code == 200:
-        skupiny = response.json()
+        if response is not None and response.status_code == 200:
+            skupiny = response.json()
 
-        if pouzivatel and pouzivatel["rola"] != "admin":
-            with st.expander("Pridať sa do skupiny"):
-                with st.form("pridat_sa_form"):
-                    skupina_id_nova = st.number_input(
-                        "ID skupiny",
-                        min_value=1,
-                        step=1
-                    )
-
-                    odoslat = st.form_submit_button("Pridať sa")
-
-                    if odoslat:
-                        vysledok = api_request(
-                            "POST",
-                            f"/skupiny/{int(skupina_id_nova)}/pridat-sa"
+            if not je_admin:
+                with st.expander("Pridať sa do skupiny"):
+                    with st.form("pridat_sa_form"):
+                        skupina_id_nova = st.number_input(
+                            "ID skupiny",
+                            min_value=1,
+                            step=1
                         )
-
-                        if vysledok is not None:
-                            if vysledok.status_code == 200:
-                                st.success("Boli ste pridaný do skupiny.")
-                                st.rerun()
-                            else:
-                                st.error(vysledok.json().get("detail", "Chyba"))
-
-
-        if pouzivatel and pouzivatel["rola"] == "admin":
-            st.header("Správa skupín")
-
-
-            with st.expander("Vytvoriť novú skupinu"):
-                with st.form("vytvorit_skupinu_form"):
-                    nazov_skupiny = st.text_input("Názov skupiny")
-                    popis_skupiny = st.text_area("Popis skupiny")
-
-                    odoslat = st.form_submit_button("Vytvoriť skupinu")
-
-                    if odoslat:
-                        data = {
-                            "nazov": nazov_skupiny,
-                            "popis": popis_skupiny
-                        }
-
-                        vysledok = api_request(
-                            "POST",
-                            "/skupiny",
-                            data
-                        )
-
-                        if vysledok is not None:
-                            if vysledok.status_code == 200:
-                                st.success("Skupina bola vytvorená.")
-                                st.rerun()
-                            else:
-                                st.error(vysledok.json().get("detail", "Chyba"))
-
-
-            if skupiny:
-                with st.expander("Upraviť skupinu"):
-                    vybrana_skupina_uprava = st.selectbox(
-                        "Vyberte skupinu na úpravu:",
-                        skupiny,
-                        format_func=lambda s: f"{s['nazov']} (ID: {s['id']})",
-                        key="uprava_skupiny"
-                    )
-
-                    with st.form("upravit_skupinu_form"):
-                        novy_nazov = st.text_input(
-                            "Nový názov",
-                            value=vybrana_skupina_uprava["nazov"]
-                        )
-
-                        novy_popis = st.text_area(
-                            "Nový popis",
-                            value=vybrana_skupina_uprava.get("popis") or ""
-                        )
-
-                        odoslat = st.form_submit_button("Uložiť zmeny")
+                        odoslat = st.form_submit_button("Pridať sa")
 
                         if odoslat:
-                            data = {
-                                "nazov": novy_nazov,
-                                "popis": novy_popis
-                            }
-
                             vysledok = api_request(
-                                "PUT",
-                                f"/skupiny/{vybrana_skupina_uprava['id']}",
-                                data
+                                "POST",
+                                f"/skupiny/{int(skupina_id_nova)}/pridat-sa"
                             )
-
                             if vysledok is not None:
                                 if vysledok.status_code == 200:
-                                    st.success("Skupina bola upravená.")
+                                    st.success(vysledok.json().get("message", "Boli ste pridaný do skupiny."))
                                     st.rerun()
                                 else:
-                                    st.error(vysledok.json().get("detail", "Chyba"))
+                                    st.error(extract_error_detail(vysledok))
 
-                with st.expander("Vymazať skupinu"):
-                    skupina_na_vymazanie = st.selectbox(
-                        "Vyberte skupinu:",
-                        skupiny,
-                        format_func=lambda s: f"{s['nazov']} (ID: {s['id']})",
-                        key="vymazanie_skupiny"
-                    )
+            if je_admin:
+                st.subheader("Správa skupín")
 
-                    if st.button("Vymazať skupinu", key="btn_vymazat_skupinu"):
-                        vysledok = api_request(
-                            "DELETE",
-                            f"/skupiny/{skupina_na_vymazanie['id']}"
+                with st.expander("Vytvoriť novú skupinu"):
+                    with st.form("vytvorit_skupinu_form"):
+                        nazov_skupiny = st.text_input("Názov skupiny")
+                        popis_skupiny = st.text_area("Popis skupiny")
+                        odoslat = st.form_submit_button("Vytvoriť skupinu")
+
+                        if odoslat:
+                            vysledok = api_request(
+                                "POST",
+                                "/skupiny",
+                                {"nazov": nazov_skupiny, "popis": popis_skupiny}
+                            )
+                            if vysledok is not None:
+                                if vysledok.status_code == 200:
+                                    st.success("Skupina bola vytvorená.")
+                                    st.rerun()
+                                else:
+                                    st.error(extract_error_detail(vysledok))
+
+                if skupiny:
+                    with st.expander("Upraviť skupinu"):
+                        vybrana_skupina_uprava = st.selectbox(
+                            "Vyberte skupinu na úpravu:",
+                            skupiny,
+                            format_func=lambda s: f"{s['nazov']} (ID: {s['id']})",
+                            key="uprava_skupiny"
                         )
 
-                        if vysledok is not None:
-                            if vysledok.status_code == 200:
-                                st.success("Skupina bola vymazaná.")
-                                st.rerun()
-                            else:
-                                st.error(vysledok.json().get("detail", "Chyba"))
+                        with st.form("upravit_skupinu_form"):
+                            novy_nazov = st.text_input(
+                                "Nový názov",
+                                value=vybrana_skupina_uprava["nazov"]
+                            )
+                            novy_popis = st.text_area(
+                                "Nový popis",
+                                value=vybrana_skupina_uprava.get("popis") or ""
+                            )
+                            odoslat = st.form_submit_button("Uložiť zmeny")
 
+                            if odoslat:
+                                vysledok = api_request(
+                                    "PUT",
+                                    f"/skupiny/{vybrana_skupina_uprava['id']}",
+                                    {"nazov": novy_nazov, "popis": novy_popis}
+                                )
+                                if vysledok is not None:
+                                    if vysledok.status_code == 200:
+                                        st.success("Skupina bola upravená.")
+                                        st.rerun()
+                                    else:
+                                        st.error(extract_error_detail(vysledok))
 
-        if len(skupiny) == 0:
-            st.info("Zatiaľ nemáte žiadne skupiny.")
+                    with st.expander("Vymazať skupinu"):
+                        skupina_na_vymazanie = st.selectbox(
+                            "Vyberte skupinu:",
+                            skupiny,
+                            format_func=lambda s: f"{s['nazov']} (ID: {s['id']})",
+                            key="vymazanie_skupiny"
+                        )
 
-        else:
-            vybrana_skupina = st.selectbox(
-                "Vyberte študijnú skupinu:",
-                skupiny,
-                format_func=lambda s: f"{s['nazov']} (ID: {s['id']})",
-                key="vyber_skupiny"
-            )
+                        if st.button("Vymazať skupinu", key="btn_vymazat_skupinu"):
+                            vysledok = api_request(
+                                "DELETE",
+                                f"/skupiny/{skupina_na_vymazanie['id']}"
+                            )
+                            if vysledok is not None:
+                                if vysledok.status_code == 200:
+                                    st.success("Skupina bola vymazaná.")
+                                    st.rerun()
+                                else:
+                                    st.error(extract_error_detail(vysledok))
 
-            st.subheader(f"Skupina: {vybrana_skupina['nazov']}")
-            st.write(vybrana_skupina.get("popis") or "Bez popisu")
+            if len(skupiny) == 0:
+                st.info("Zatiaľ nemáte žiadne skupiny.")
+            else:
+                vybrana_skupina = st.selectbox(
+                    "Vyberte študijnú skupinu:",
+                    skupiny,
+                    format_func=lambda s: f"{s['nazov']} (ID: {s['id']})",
+                    key="vyber_skupiny"
+                )
 
-            skupina_id = vybrana_skupina["id"]
+                st.subheader(f"Skupina: {vybrana_skupina['nazov']}")
+                st.write(vybrana_skupina.get("popis") or "Bez popisu")
 
+                skupina_id = vybrana_skupina["id"]
 
-            response_ulohy = api_request(
-                "GET",
-                f"/skupiny/{skupina_id}/ulohy"
-            )
+                response_ulohy = api_request("GET", f"/skupiny/{skupina_id}/ulohy")
 
-            if response_ulohy is not None and response_ulohy.status_code == 200:
-                ulohy = response_ulohy.json()
+                if response_ulohy is not None and response_ulohy.status_code == 200:
+                    ulohy = response_ulohy.json()
 
-                st.subheader("Úlohy skupiny")
+                    st.subheader("Úlohy skupiny")
 
-                if len(ulohy) == 0:
-                    st.info("Táto skupina zatiaľ nemá žiadne úlohy.")
-
-                else:
-                    stavy = ["Všetky", "OPEN", "IN PROGRESS", "DONE"]
-
-                    vybrany_stav = st.selectbox(
-                        "Filtrovať podľa stavu:",
-                        stavy
-                    )
-
-                    if vybrany_stav == "Všetky":
-                        filtrovane_ulohy = ulohy
+                    if len(ulohy) == 0:
+                        st.info("Táto skupina zatiaľ nemá žiadne úlohy.")
                     else:
-                        filtrovane_ulohy = [
-                            uloha for uloha in ulohy
-                            if uloha["stav"] == vybrany_stav
-                        ]
+                        stavy = ["Všetky", "OPEN", "IN PROGRESS", "DONE"]
+                        vybrany_stav = st.selectbox("Filtrovať podľa stavu:", stavy)
 
-                    df = pd.DataFrame(filtrovane_ulohy)
+                        if vybrany_stav == "Všetky":
+                            filtrovane_ulohy = ulohy
+                        else:
+                            filtrovane_ulohy = [
+                                uloha for uloha in ulohy
+                                if uloha["stav"] == vybrany_stav
+                            ]
 
-                    st.dataframe(
-                        df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
+                        if filtrovane_ulohy:
+                            df = pd.DataFrame(filtrovane_ulohy)
+                            st.dataframe(df, hide_index=True)
+                        else:
+                            st.info("Pre vybraný filter neexistujú žiadne úlohy.")
 
-                    st.write(
-                        f"Počet zobrazených úloh: {len(filtrovane_ulohy)}"
-                    )
+                        st.write(f"Počet zobrazených úloh: {len(filtrovane_ulohy)}")
 
-                    st.header("Štatistiky úloh")
-                    pocet_open = 0
-                    pocet_in_progress = 0
-                    pocet_done = 0
+                        pocet_open = sum(1 for u in ulohy if u["stav"] == "OPEN")
+                        pocet_in_progress = sum(1 for u in ulohy if u["stav"] == "IN PROGRESS")
+                        pocet_done = sum(1 for u in ulohy if u["stav"] == "DONE")
+                        celkovy_pocet = len(ulohy)
+                        percento_dokoncenia = (pocet_done / celkovy_pocet * 100) if celkovy_pocet else 0.0
 
-                    for uloha in ulohy:
-                        if uloha["stav"] == "OPEN":
-                            pocet_open += 1
+                        col1, col2, col3 = st.columns(3)
+                        col1.metric("Všetky úlohy", celkovy_pocet)
+                        col2.metric("Dokončené úlohy", pocet_done)
+                        col3.metric("Úspešnosť skupiny", f"{percento_dokoncenia:.1f} %")
 
-                        elif uloha["stav"] == "IN PROGRESS":
-                            pocet_in_progress += 1
+                        df_stavy = pd.DataFrame({
+                            "Stav": ["OPEN", "IN PROGRESS", "DONE"],
+                            "Počet úloh": [pocet_open, pocet_in_progress, pocet_done]
+                        })
+                        st.bar_chart(df_stavy.set_index("Stav"))
 
-                        elif uloha["stav"] == "DONE":
-                            pocet_done += 1
+                    if je_admin:
+                        st.subheader("Import úloh zo súboru")
 
+                        nahrany_subor = st.file_uploader(
+                            "Vyberte CSV alebo JSON súbor",
+                            type=["csv", "json"]
+                        )
 
-                    df_stavy = pd.DataFrame({
-                        "Stav": ["OPEN", "IN PROGRESS", "DONE"],
-                        "Počet úloh": [
-                            pocet_open,
-                            pocet_in_progress,
-                            pocet_done
-                        ]
-                    })
-
-                    st.subheader("Počet úloh podľa stavu")
-
-                    st.bar_chart(
-                        df_stavy.set_index("Stav")
-                    )
-
-                    celkovy_pocet = len(ulohy)
-                    dokoncene_ulohy = pocet_done
-                    nedokoncene_ulohy = celkovy_pocet - dokoncene_ulohy
-
-                    if celkovy_pocet > 0:
-                        percento_dokoncenia = (
-                                                      dokoncene_ulohy / celkovy_pocet
-                                              ) * 100
-                    else:
-                        percento_dokoncenia = 0
-
-                    col1, col2, col3 = st.columns(3)
-
-                    col1.metric(
-                        "Všetky úlohy",
-                        celkovy_pocet
-                    )
-
-                    col2.metric(
-                        "Dokončené úlohy",
-                        dokoncene_ulohy
-                    )
-
-                    col3.metric(
-                        "Úspešnosť",
-                        f"{percento_dokoncenia:.1f} %"
-                    )
-
-                    df_dokoncenie = pd.DataFrame({
-                        "Výsledok": ["Dokončené", "Nedokončené"],
-                        "Počet úloh": [
-                            dokoncene_ulohy,
-                            nedokoncene_ulohy
-                        ]
-                    })
-
-                    st.subheader("Dokončené a nedokončené úlohy")
-
-                    st.bar_chart(
-                        df_dokoncenie.set_index("Výsledok")
-                    )
-
-
-                if pouzivatel and pouzivatel["rola"] == "admin":
-
-                    st.subheader("Import úloh zo súboru")
-
-                    nahrany_subor = st.file_uploader(
-                        "Vyberte CSV alebo JSON súbor",
-                        type=["csv", "json"]
-                    )
-
-                    if nahrany_subor is not None:
-
-                        if st.button("Importovať úlohy"):
-
-                            headers = {
-                                "Authorization": f"Bearer {st.session_state.token}"
-                            }
-
+                        if nahrany_subor is not None and st.button("Importovať úlohy"):
                             files = {
-
                                 "subor": (
                                     nahrany_subor.name,
                                     nahrany_subor.getvalue(),
-                                    nahrany_subor.type
+                                    nahrany_subor.type or "application/octet-stream"
                                 )
-
                             }
+                            vysledok = api_request("POST", "/ulohy/import", files=files)
 
-                            try:
-                                vysledok = requests.post(
-                                    f"{API_URL}/ulohy/import",
-                                    headers=headers,
-                                    files=files
-                                )
-
+                            if vysledok is not None:
                                 if vysledok.status_code == 200:
-                                    data = vysledok.json()
-
-                                    st.success(
-                                        data.get("sprava", data.get("message", "Import bol úspešný."))
-                                    )
-
-                                    importovane = data.get(
-                                        "importovane",
-                                        data.get("pocet_importovanych", data.get("imported", 0))
-                                    )
-                                    st.write(f"Importované úlohy: {importovane}")
-
-                                    chyby = data.get("chyby", data.get("errors", []))
-                                    st.write(f"Chybné záznamy: {len(chyby)}")
-
-                                    if chyby:
-                                        st.warning("Niektoré úlohy sa nepodarilo importovať:")
-                                        for chyba in chyby:
-                                            st.write(chyba)
-
+                                    st.session_state.import_vysledok = vysledok.json()
+                                    st.rerun()
                                 else:
-                                    try:
-                                        chyba = vysledok.json().get("detail", vysledok.text)
-                                    except ValueError:
-                                        chyba = vysledok.text
-                                    st.error(f"Import sa nepodaril: {chyba}")
+                                    st.error(f"Import sa nepodaril: {extract_error_detail(vysledok)}")
 
-                            except requests.exceptions.ConnectionError:
-                                st.error("Server nie je dostupný.")
+                        if st.session_state.import_vysledok is not None:
+                            data_import = st.session_state.import_vysledok
+                            pocet_uspesnych = data_import.get("pocet_uspesnych", 0)
+                            pocet_chybnych = data_import.get("pocet_chybnych", 0)
+                            chybne_zaznamy = data_import.get("chybne_zaznamy", [])
 
-                    st.header("Správa úloh")
+                            st.success(data_import.get("message", "Import bol dokončený."))
+                            c_imp1, c_imp2 = st.columns(2)
+                            c_imp1.metric("Importované úlohy", pocet_uspesnych)
+                            c_imp2.metric("Chybné záznamy", pocet_chybnych)
 
+                            if chybne_zaznamy:
+                                st.warning("Chybné záznamy neboli uložené:")
+                                st.dataframe(pd.DataFrame(chybne_zaznamy), hide_index=True)
 
-                    with st.expander("Vytvoriť novú úlohu"):
-                        with st.form("vytvorit_ulohu_form"):
-                            nazov_ulohy = st.text_input("Názov úlohy")
-                            popis_ulohy = st.text_area("Popis úlohy")
+                            if st.button("Skryť výsledok importu"):
+                                st.session_state.import_vysledok = None
+                                st.rerun()
 
-                            stav_ulohy = st.selectbox(
-                                "Stav úlohy",
-                                ["OPEN", "IN PROGRESS", "DONE"]
-                            )
+                        st.subheader("Správa úloh")
 
-                            termin_ulohy = st.date_input(
-                                "Termín úlohy",
-                                value=datetime.date.today()
-                            )
-
-                            odoslat = st.form_submit_button("Vytvoriť úlohu")
-
-                            if odoslat:
-                                data = {
-                                    "skupina_id": skupina_id,
-                                    "nazov": nazov_ulohy,
-                                    "popis": popis_ulohy,
-                                    "stav": stav_ulohy,
-                                    "termin": termin_ulohy.isoformat()
-                                }
-
-                                vysledok = api_request(
-                                    "POST",
-                                    "/ulohy",
-                                    data
+                        with st.expander("Vytvoriť novú úlohu"):
+                            with st.form("vytvorit_ulohu_form"):
+                                nazov_ulohy = st.text_input("Názov úlohy")
+                                popis_ulohy = st.text_area("Popis úlohy")
+                                stav_ulohy = st.selectbox(
+                                    "Stav úlohy",
+                                    ["OPEN", "IN PROGRESS", "DONE"]
                                 )
-
-                                if vysledok is not None:
-                                    if vysledok.status_code == 200:
-                                        st.success("Úloha bola vytvorená.")
-                                        st.rerun()
-                                    else:
-                                        st.error(vysledok.json().get("detail", "Chyba"))
-
-
-                    if ulohy:
-                        with st.expander("Upraviť úlohu"):
-                            vybrana_uloha = st.selectbox(
-                                "Vyberte úlohu:",
-                                ulohy,
-                                format_func=lambda u: f"{u['nazov']} (ID: {u['id']})",
-                                key="uprava_ulohy"
-                            )
-
-                            povodny_termin = vybrana_uloha.get("termin")
-
-                            if povodny_termin:
-                                povodny_termin = datetime.date.fromisoformat(
-                                    povodny_termin
+                                termin_ulohy = st.date_input(
+                                    "Termín úlohy",
+                                    value=datetime.date.today()
                                 )
-                            else:
-                                povodny_termin = datetime.date.today()
-
-                            with st.form("upravit_ulohu_form"):
-                                novy_nazov_ulohy = st.text_input(
-                                    "Názov úlohy",
-                                    value=vybrana_uloha["nazov"]
-                                )
-
-                                novy_popis_ulohy = st.text_area(
-                                    "Popis úlohy",
-                                    value=vybrana_uloha.get("popis") or ""
-                                )
-
-                                novy_stav_ulohy = st.selectbox(
-                                    "Stav",
-                                    ["OPEN", "IN PROGRESS", "DONE"],
-                                    index=["OPEN", "IN PROGRESS", "DONE"].index(
-                                        vybrana_uloha["stav"]
-                                    )
-                                )
-
-                                novy_termin_ulohy = st.date_input(
-                                    "Termín",
-                                    value=povodny_termin
-                                )
-
-                                odoslat = st.form_submit_button("Uložiť zmeny")
+                                odoslat = st.form_submit_button("Vytvoriť úlohu")
 
                                 if odoslat:
-                                    data = {
-                                        "nazov": novy_nazov_ulohy,
-                                        "popis": novy_popis_ulohy,
-                                        "stav": novy_stav_ulohy,
-                                        "termin": novy_termin_ulohy.isoformat()
-                                    }
-
                                     vysledok = api_request(
-                                        "PUT",
-                                        f"/ulohy/{vybrana_uloha['id']}",
-                                        data
+                                        "POST",
+                                        "/ulohy",
+                                        {
+                                            "skupina_id": skupina_id,
+                                            "nazov": nazov_ulohy,
+                                            "popis": popis_ulohy,
+                                            "stav": stav_ulohy,
+                                            "termin": termin_ulohy.isoformat()
+                                        }
                                     )
-
                                     if vysledok is not None:
                                         if vysledok.status_code == 200:
-                                            st.success("Úloha bola upravená.")
+                                            st.success("Úloha bola vytvorená.")
                                             st.rerun()
                                         else:
-                                            st.error(vysledok.json().get("detail", "Chyba"))
+                                            st.error(extract_error_detail(vysledok))
 
-
-                        with st.expander("Vymazať úlohu"):
-                            uloha_na_vymazanie = st.selectbox(
-                                "Vyberte úlohu:",
-                                ulohy,
-                                format_func=lambda u: f"{u['nazov']} (ID: {u['id']})",
-                                key="vymazanie_ulohy"
-                            )
-
-                            if st.button("Vymazať úlohu", key="btn_vymazat_ulohu"):
-                                vysledok = api_request(
-                                    "DELETE",
-                                    f"/ulohy/{uloha_na_vymazanie['id']}"
+                        if ulohy:
+                            with st.expander("Upraviť úlohu"):
+                                vybrana_uloha = st.selectbox(
+                                    "Vyberte úlohu:",
+                                    ulohy,
+                                    format_func=lambda u: f"{u['nazov']} (ID: {u['id']})",
+                                    key="uprava_ulohy"
                                 )
 
-                                if vysledok is not None:
-                                    if vysledok.status_code == 200:
-                                        st.success("Úloha bola vymazaná.")
-                                        st.rerun()
-                                    else:
-                                        st.error(vysledok.json().get("detail", "Chyba"))
+                                povodny_termin = vybrana_uloha.get("termin")
+                                if povodny_termin:
+                                    povodny_termin = datetime.date.fromisoformat(povodny_termin)
+                                else:
+                                    povodny_termin = datetime.date.today()
 
+                                with st.form("upravit_ulohu_form"):
+                                    novy_nazov_ulohy = st.text_input(
+                                        "Názov úlohy",
+                                        value=vybrana_uloha["nazov"]
+                                    )
+                                    novy_popis_ulohy = st.text_area(
+                                        "Popis úlohy",
+                                        value=vybrana_uloha.get("popis") or ""
+                                    )
+                                    novy_stav_ulohy = st.selectbox(
+                                        "Stav",
+                                        ["OPEN", "IN PROGRESS", "DONE"],
+                                        index=["OPEN", "IN PROGRESS", "DONE"].index(
+                                            vybrana_uloha["stav"]
+                                        )
+                                    )
+                                    novy_termin_ulohy = st.date_input(
+                                        "Termín",
+                                        value=povodny_termin
+                                    )
+                                    odoslat = st.form_submit_button("Uložiť zmeny")
+
+                                    if odoslat:
+                                        vysledok = api_request(
+                                            "PUT",
+                                            f"/ulohy/{vybrana_uloha['id']}",
+                                            {
+                                                "nazov": novy_nazov_ulohy,
+                                                "popis": novy_popis_ulohy,
+                                                "stav": novy_stav_ulohy,
+                                                "termin": novy_termin_ulohy.isoformat()
+                                            }
+                                        )
+                                        if vysledok is not None:
+                                            if vysledok.status_code == 200:
+                                                st.success("Úloha bola upravená.")
+                                                st.rerun()
+                                            else:
+                                                st.error(extract_error_detail(vysledok))
+
+                            with st.expander("Vymazať úlohu"):
+                                uloha_na_vymazanie = st.selectbox(
+                                    "Vyberte úlohu:",
+                                    ulohy,
+                                    format_func=lambda u: f"{u['nazov']} (ID: {u['id']})",
+                                    key="vymazanie_ulohy"
+                                )
+
+                                if st.button("Vymazať úlohu", key="btn_vymazat_ulohu"):
+                                    vysledok = api_request(
+                                        "DELETE",
+                                        f"/ulohy/{uloha_na_vymazanie['id']}"
+                                    )
+                                    if vysledok is not None:
+                                        if vysledok.status_code == 200:
+                                            st.success("Úloha bola vymazaná.")
+                                            st.rerun()
+                                        else:
+                                            st.error(extract_error_detail(vysledok))
+
+                elif response_ulohy is not None:
+                    st.error(extract_error_detail(response_ulohy, "Nepodarilo sa načítať úlohy skupiny."))
+
+        elif response is not None:
+            st.error(extract_error_detail(response, "Nepodarilo sa načítať skupiny."))
+
+    with tab_analytika:
+        st.header("Analytika študijných skupín a úloh")
+
+        st.subheader("1. Aké je percento splnených úloh a rozloženie stavov v jednotlivých skupinách?")
+        res_uspesnost = api_request("GET", "/analytika/uspesnost-skupin")
+
+        if res_uspesnost is not None and res_uspesnost.status_code == 200:
+            uspesnost_data = res_uspesnost.json()
+            if uspesnost_data:
+                df_uspesnost = pd.DataFrame(uspesnost_data)
+                st.dataframe(
+                    df_uspesnost.rename(columns={
+                        "skupina_id": "ID skupiny",
+                        "nazov": "Skupina",
+                        "celkom": "Celkom",
+                        "open": "OPEN",
+                        "in_progress": "IN PROGRESS",
+                        "done": "DONE",
+                        "uspesnost_percent": "Úspešnosť (%)"
+                    }),
+                    hide_index=True
+                )
+
+                g_col1, g_col2 = st.columns(2)
+                with g_col1:
+                    st.caption("Úspešnosť splnenia úloh podľa skupiny (%)")
+                    st.bar_chart(
+                        df_uspesnost.set_index("nazov")[["uspesnost_percent"]]
+                        .rename(columns={"uspesnost_percent": "Úspešnosť (%)"})
+                    )
+                with g_col2:
+                    st.caption("Počet úloh podľa stavu v skupinách")
+                    st.bar_chart(
+                        df_uspesnost.set_index("nazov")[["open", "in_progress", "done"]]
+                        .rename(columns={
+                            "open": "OPEN",
+                            "in_progress": "IN PROGRESS",
+                            "done": "DONE"
+                        })
+                    )
             else:
-                st.error("Nepodarilo sa načítať úlohy skupiny.")
+                st.info("Žiadne dostupné skupiny pre výpočet úspešnosti.")
+        elif res_uspesnost is not None:
+            st.error(extract_error_detail(res_uspesnost, "Nepodarilo sa načítať analytiku úspešnosti."))
 
-    elif response is not None:
-        st.error("Nepodarilo sa načítať skupiny.")
+        st.divider()
+        st.subheader("2. Koľko úloh je po termíne a ako sú rozložené termíny úloh v čase?")
+        res_terminy = api_request("GET", "/analytika/terminy")
 
+        if res_terminy is not None and res_terminy.status_code == 200:
+            terminy_data = res_terminy.json()
+            suhrn = terminy_data.get("suhrn", {})
+            podla_datumu = terminy_data.get("podla_datumu", [])
+
+            t_col1, t_col2, t_col3, t_col4 = st.columns(4)
+            t_col1.metric("Po termíne", suhrn.get("po_termine", 0))
+            t_col2.metric("Nadchádzajúce", suhrn.get("nadchadzajuce", 0))
+            t_col3.metric("Bez termínu", suhrn.get("bez_terminu", 0))
+            t_col4.metric("Dokončené", suhrn.get("dokoncene", 0))
+
+            if podla_datumu:
+                df_terminy = pd.DataFrame(podla_datumu)
+                st.caption("Rozloženie dokončených a nedokončených úloh podľa dátumu termínu")
+                st.bar_chart(
+                    df_terminy.set_index("termin")[["dokoncene", "nedokoncene"]]
+                    .rename(columns={
+                        "dokoncene": "Dokončené",
+                        "nedokoncene": "Nedokončené"
+                    })
+                )
+                st.dataframe(
+                    df_terminy.rename(columns={
+                        "termin": "Termín",
+                        "celkom": "Celkom",
+                        "dokoncene": "Dokončené",
+                        "nedokoncene": "Nedokončené",
+                        "po_termine": "Po termíne"
+                    }),
+                    hide_index=True
+                )
+            else:
+                st.info("Žiadne úlohy s nastaveným termínom.")
+        elif res_terminy is not None:
+            st.error(extract_error_detail(res_terminy, "Nepodarilo sa načítať analytiku termínov."))
+
+        st.divider()
+        st.subheader("3. Koľko členov a úloh pripadá na jednotlivé skupiny (priemerný počet úloh na člena)?")
+        res_aktivita = api_request("GET", "/analytika/aktivita-skupin")
+
+        if res_aktivita is not None and res_aktivita.status_code == 200:
+            aktivita_data = res_aktivita.json()
+            if aktivita_data:
+                df_aktivita = pd.DataFrame(aktivita_data)
+                st.dataframe(
+                    df_aktivita.rename(columns={
+                        "skupina_id": "ID skupiny",
+                        "nazov": "Skupina",
+                        "pocet_clenov": "Počet členov",
+                        "pocet_uloh": "Počet úloh",
+                        "priemer_uloh_na_clena": "Priemer úloh na člena"
+                    }),
+                    hide_index=True
+                )
+                st.caption("Porovnanie počtu členov a úloh v jednotlivých skupinách")
+                st.bar_chart(
+                    df_aktivita.set_index("nazov")[["pocet_clenov", "pocet_uloh"]]
+                    .rename(columns={
+                        "pocet_clenov": "Počet členov",
+                        "pocet_uloh": "Počet úloh"
+                    })
+                )
+            else:
+                st.info("Žiadne dáta o aktivite skupín.")
+        elif res_aktivita is not None:
+            st.error(extract_error_detail(res_aktivita, "Nepodarilo sa načítať analytiku aktivity."))
+
+    if tab_pouzivatelia is not None:
+        with tab_pouzivatelia:
+            st.header("Správa používateľov a rolí")
+            res_users = api_request("GET", "/pouzivatelia")
+
+            if res_users is not None and res_users.status_code == 200:
+                pouzivatelia = res_users.json()
+                st.dataframe(pd.DataFrame(pouzivatelia), hide_index=True)
+
+                if pouzivatelia:
+                    vybrany_pouzivatel = st.selectbox(
+                        "Vyberte používateľa:",
+                        pouzivatelia,
+                        format_func=lambda u: f"{u['meno']} ({u['email']}) - {u['rola']}",
+                        key="vyber_pouzivatela_rola"
+                    )
+
+                    with st.form("zmena_roly_form"):
+                        nova_rola = st.selectbox(
+                            "Nová rola:",
+                            ["clen", "admin"],
+                            index=["clen", "admin"].index(vybrany_pouzivatel["rola"])
+                        )
+                        odoslat = st.form_submit_button("Uložiť rolu")
+
+                        if odoslat:
+                            vysledok = api_request(
+                                "PUT",
+                                f"/pouzivatelia/{vybrany_pouzivatel['id']}/rola",
+                                {"rola": nova_rola}
+                            )
+                            if vysledok is not None:
+                                if vysledok.status_code == 200:
+                                    st.success("Rola používateľa bola zmenená.")
+                                    st.rerun()
+                                else:
+                                    st.error(extract_error_detail(vysledok))
+            elif res_users is not None:
+                st.error(extract_error_detail(res_users, "Nepodarilo sa načítať používateľov."))
